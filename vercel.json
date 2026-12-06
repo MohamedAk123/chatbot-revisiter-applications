@@ -1,8 +1,3 @@
 {
-  "functions": {
-    "app.py": {
-      "maxDuration": 120,
-      "excludeFiles": "{tests/**,docs/**,examples/**,.venv/**,**/__pycache__/**}"
-    }
-  }
+  "framework": "flask"
 }

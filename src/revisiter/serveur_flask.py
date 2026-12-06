@@ -107,7 +107,8 @@ def create_app(config=None):
         TRUSTED_HOSTS=None if sur_vercel else ["localhost", "127.0.0.1", "[::1]"],
         MAX_CONTENT_LENGTH=MAX_ARCHIVE_BYTES + 1_000_000,
         MAX_FORM_PARTS=5002,
-        REVISITER_DATA_DIR=os.getenv("REVISITER_DATA_DIR", ".revisiter"),
+        # Sans valeur, base_conversations choisit : .revisiter en local, /tmp sur Vercel.
+        REVISITER_DATA_DIR=os.getenv("REVISITER_DATA_DIR"),
     )
     if config:
         app.config.update(config)
