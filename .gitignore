@@ -17,3 +17,7 @@ build/
 
 # Données locales de Revisiter
 .revisiter/
+
+# Ne jamais publier de clés
+API Keys.txt
+.vercel/

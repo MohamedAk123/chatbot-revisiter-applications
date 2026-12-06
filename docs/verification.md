@@ -1,23 +1,24 @@
 # Vérification
 
-La livraison du 3 novembre 2026 a passé **367 tests** sous Windows avec Python 3.11.
-Les tests isolent les comptes et les données. Ils couvrent notamment l’import,
-les références, les routes statiques, la persistance, les propositions, la dictée,
-l’annulation, la comparaison de versions et les contrôles de preuves.
+La suite de tests (184 tests, environ 5 secondes) couvre l’import, le masquage des
+secrets, l’analyse statique, la recherche, les citations, les contrôles de preuves,
+les schémas, le stockage (y compris l’isolement entre navigateurs et les conflits de
+version), l’export, la dictée et les routes Flask (flux, arrêt, erreurs du fournisseur).
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
-Les tests utilisent des doubles pour les modèles et certaines intégrations.
-Ils ne mesurent pas l’exactitude générale des réponses ou la qualité des encodeurs.
+Les tests utilisent des modèles factices : ils ne mesurent ni la qualité des réponses
+de Groq ou Gemini, ni la précision de la transcription.
 
-Des essais distincts avec Ollama local ont vérifié l’annulation suivie d’une nouvelle
-requête. Une transcription audio synthétique en anglais a aussi été testée ; elle
-ne mesure pas la précision du français ou de l’arabe, ni le microphone physique.
+Vérifications manuelles effectuées le 6 décembre 2026 :
 
-Docker était absent du poste de référence : ses commandes et leurs erreurs sont testées,
-mais aucun succès réel de tests Python/JavaScript en conteneur n’est revendiqué.
-Les essais personnalisés contrôlent des critères mécaniques et prévoient une revue
-humaine. Les citations, transformations et résultats restent à examiner.
+- Questions réelles sur le projet Atlas avec Groq : réponse en flux, citations vérifiées.
+- Bascule automatique vers Gemini quand le modèle Groq est indisponible.
+- Module de stockage testé sur un vrai serveur Postgres local.
+
+- Transcription par Groq Whisper d’une question française synthétisée par Windows (voix Hortense) : texte correct.
+
+Non vérifié : un vrai microphone dans le navigateur.

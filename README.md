@@ -1,73 +1,88 @@
 # Revisiter · Assistant d’analyse de code
 
-Chatbot en français pour comprendre une application, retrouver ses fonctions et ses
-relations, examiner des améliorations et préparer une transformation guidée.
-Projet académique en binôme, rendu le **16 novembre 2026**.
+Chatbot en français pour comprendre une application : importer son code, poser des
+questions, retrouver les fonctions et leurs appels, avec des réponses qui citent les
+lignes exactes du code. Projet académique en binôme.
 
 ## Fonctionnalités
 
-- Interface Flask avec discussion progressive, historique, fichiers joints et passages de code cliquables.
+- Discussion en flux, historique des conversations, export Markdown.
 - Import de fichiers, dossiers, archives ZIP et dépôts GitHub publics.
-- Recherche hybride, avec encodeurs CamemBERT ou BERT et génération locale par Ollama.
-- Analyse syntaxique multilangage, appelants directs/indirects et comparaison de versions.
-- Propositions de code, différences, tests proposés et étapes de transformation à examiner.
-- Espaces de travail persistants, comptes optionnels, dictée vocale locale avec confirmation du texte.
-- Masquage des secrets détectés, annulation des générations et diagnostic des temps de réponse.
-- Évaluation des réponses sur des cas attendus et revue humaine des résultats.
+- Réponses citant les lignes (`[fichier.py:L4-L6]`), citations et calculs vérifiés.
+- Réponses directes sans IA quand c’est possible : rôle des fichiers, liste des fonctions,
+  appelants, calculs simples, schéma des appels (Mermaid).
+- Dictée vocale (transcription Groq Whisper, texte modifiable avant envoi).
+- Masquage des secrets détectés dans le code importé.
 
-## Installation sous Windows
+## Architecture
 
-Dans le dossier du projet, ouvrez PowerShell avec Python 3.11 installé :
+| Rôle | Service |
+|---|---|
+| Serveur web | Flask (`src/revisiter/serveur_flask.py`), hébergé sur Vercel |
+| Réponses | Groq `openai/gpt-oss-120b`, avec Gemini `gemini-3.5-flash-lite` en secours |
+| Dictée | Groq `whisper-large-v3-turbo` |
+| Recherche | Lexicale (BM25) + analyse syntaxique tree-sitter, sans modèle d’embedding |
+| Conversations | Postgres si `DATABASE_URL` est défini, sinon SQLite local |
+
+```
+app.py                    Point d’entrée Vercel
+public/static/            CSS et JavaScript du chat
+src/revisiter/
+  serveur_flask.py        Routes Flask et flux des réponses
+  fournisseurs_ia.py      Configuration Groq / Gemini
+  import_fichiers.py      Lecture des fichiers, ZIP, GitHub, secrets
+  analyse_code.py         Analyse statique : fonctions, appels, rôles, calculs
+  recherche_passages.py   Recherche des passages pertinents
+  generation_reponse.py   Construction et vérification des réponses
+  diagrammes.py           Schémas explicatifs et d’appels
+  base_conversations.py   Conversations (Postgres ou SQLite)
+  export_markdown.py      Export Markdown
+  dictee_vocale.py        Dictée vocale
+  templates/chat.html     Page du chat
+tests/                    Un fichier de tests par module
+```
+
+Pas de comptes : chaque navigateur a un identifiant aléatoire (cookie signé) et ne
+voit que ses propres conversations.
+
+## Lancer en local (Windows)
 
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev,nlp]"
-Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+Copy-Item .env.example .env   # puis renseigner GROQ_API_KEY et/ou GOOGLE_API_KEY
+.\.venv\Scripts\python.exe -m flask --app revisiter.serveur_flask run --host 127.0.0.1 --port 8540
 ```
 
-Installer et démarrer Ollama, puis télécharger le modèle local :
+Ouvrir http://127.0.0.1:8540/. Le bouton **Essayer avec Atlas** charge un exemple.
 
-```powershell
-ollama pull qwen2.5-coder:3b
-```
+Les clés sont gratuites : [console.groq.com](https://console.groq.com) et
+[aistudio.google.com](https://aistudio.google.com). Les offres gratuites ont des
+limites par jour ; quand Groq atteint la sienne, Gemini prend le relais.
 
-Le fichier `.env.example` utilise Ollama local : aucune clé ni crédit API n’est
-nécessaire. Ne jamais publier le fichier `.env` contenant une configuration réelle.
-Le premier usage d’un encodeur télécharge ses poids ; les questions suivantes réutilisent le cache.
+## Déployer sur Vercel
 
-Pour activer la dictée vocale (optionnelle) :
+1. Pousser le dépôt sur GitHub, puis l’importer sur [vercel.com/new](https://vercel.com/new)
+   (Vercel détecte Flask via `app.py`, aucune commande de build).
+2. Dans **Settings → Environment Variables**, ajouter :
+   - `GROQ_API_KEY` et `GOOGLE_API_KEY`
+   - `REVISITER_WEB_SECRET` : une longue chaîne aléatoire (obligatoire)
+   - `DATABASE_URL` : une base Postgres gratuite (Neon, via **Storage** dans Vercel).
+     Sans elle, les conversations sont perdues à chaque redémarrage du serveur.
+3. Redéployer.
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-vocales.txt
-```
-
-Le modèle de transcription est téléchargé au premier usage, puis fonctionne localement.
-La transcription peut être corrigée avant l’envoi de la question.
-
-## Lancer le chat Flask
-
-```powershell
-.\.venv\Scripts\python.exe -m flask --app revisiter.web run --host 127.0.0.1 --port 8540
-```
-
-Ouvrir http://127.0.0.1:8540/ et laisser le terminal ouvert. Le bouton
-**Essayer avec Atlas** charge un exemple. Les conversations et leurs fichiers
-sont enregistrés dans le stockage local de Revisiter.
-
-La cartographie avancée, le plan guidé avec suivi et l’évaluation restent
-accessibles dans l’atelier Streamlit. Depuis le même dossier, les deux
-interfaces retrouvent les espaces enregistrés dans le même stockage.
-
-    .\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1
+Limite Vercel : 4,5 Mo par envoi de fichiers. Pour un projet plus gros, utiliser
+l’import d’un dépôt GitHub.
 
 ## Tester
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
 ```
 
-La livraison de référence a passé **367 tests** sous Windows. Ces tests vérifient
-les comportements techniques ; ils ne prouvent pas l’exactitude de toutes les réponses d’un modèle.
+Les tests utilisent des modèles factices : ils ne nécessitent ni clé ni réseau, et ne
+mesurent pas la qualité des réponses du modèle.
 
 Pour un premier essai, importer `examples/demo.py` puis demander :
 
@@ -75,31 +90,12 @@ Pour un premier essai, importer `examples/demo.py` puis demander :
 - « Quel est le résultat de total_panier([10, -3]) ? »
 - « Quels contrôles des entrées seraient utiles ? Justifie avec le code. »
 
-## Validation isolée des tests proposés
+## Limites
 
-L’exécution du code importé exige Docker local en mode conteneurs Linux et une image
-préparée explicitement :
-
-```powershell
-.\.venv\Scripts\python.exe -m revisiter.validation_isolee --preparer
-```
-
-Sans Docker, le résultat reste **non exécuté**, sans repli sur le Python du poste.
-L’intégration vise Python/pytest et JavaScript/node:test. Elle n’a pas encore été
-vérifiée avec un moteur Docker réel sur le poste de référence.
-
-## Limites et données
-
-Les citations et certaines affirmations calculables sont contrôlées par des règles
-bornées. L’analyse syntaxique ne résout pas tous les appels dynamiques. Les réponses
-du modèle, recommandations et transformations demandent une revue humaine.
-La latence dépend du matériel, du contexte et du chargement des modèles.
-
-Les données de travail locales sont conservées sous `.revisiter/`, exclu de Git.
-Le masquage par motifs peut manquer des secrets : importer uniquement du code dont
-le partage et l’analyse sont autorisés. Le dépôt n’inclut ni modèles, ni clé API,
-ni historique de discussion, ni enregistrement audio.
-
-Les documents `docs/planning.md` et `docs/backlog.md` conservent le cadrage initial.
-Voir `docs/architecture.md` pour l’organisation actuelle et `docs/verification.md`
-pour le périmètre de validation.
+- Les citations et certains calculs sont vérifiés automatiquement ; le reste des réponses
+  du modèle demande une relecture humaine.
+- L’analyse syntaxique ne résout pas tous les appels dynamiques.
+- Le code importé est envoyé à Groq ou Google pour produire les réponses : n’importer que
+  du code dont le partage est autorisé. Le masquage des secrets par motifs peut en manquer.
+- L’application déployée est publique : toute personne ayant le lien peut l’utiliser et
+  consommer le quota gratuit des clés.
