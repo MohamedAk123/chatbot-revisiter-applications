@@ -29,19 +29,6 @@
     <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4ZM14 6l4 4"/></symbol>
   </svg>
   {% macro icon(name) %}<svg class="icon" aria-hidden="true"><use href="#i-{{ name }}"></use></svg>{% endmacro %}
-  {% if not utilisateur %}
-  <main class="login-page">
-    <form id="login-form" class="login-card">
-      <span class="brand-icon">{{ icon('code') }}</span>
-      <h1>Revisiter.</h1>
-      <p>Connectez-vous à votre atelier de code.</p>
-      <label>Identifiant<input name="username" autocomplete="username" required maxlength="40"></label>
-      <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
-      <button class="primary-button" type="submit">Se connecter</button>
-      <p id="login-error" role="alert"></p>
-    </form>
-  </main>
-  {% else %}
   <div id="atelier" class="layout">
     <button id="sidebar-scrim" class="scrim" aria-label="Fermer l’historique" hidden></button>
     <aside class="sidebar" id="sidebar" aria-label="Historique des conversations">
@@ -55,8 +42,7 @@
       <nav id="history" class="history-list"></nav>
       <div class="sidebar-bottom">
         <span class="profile-mark">{{ icon('code') }}</span>
-        <span><strong>{{ utilisateur.username if partage else 'Espace personnel' }}</strong><small>Historique enregistré</small></span>
-        {% if partage %}<button id="logout" class="small-button">Quitter</button>{% endif %}
+        <span><strong>Espace personnel</strong><small>Historique de ce navigateur</small></span>
       </div>
     </aside>
     <main class="workspace">
@@ -67,7 +53,7 @@
           <button id="rename" class="icon-button" title="Renommer la conversation" aria-label="Renommer la conversation" hidden>{{ icon('pencil') }}</button>
         </div>
         <div class="topbar-right">
-          <span class="model-pill" title="{{ modele }}"><span class="status-dot"></span> {{ 'Ollama Cloud' if mode == 'cloud' else 'Ollama local' }}</span>
+          <span class="model-pill"><span class="status-dot"></span> {{ fournisseurs }}</span>
           <button id="project-open" class="top-button" aria-label="Ouvrir les fichiers du projet">{{ icon('folder') }} <span>Fichiers</span> <span id="files-count" class="count" hidden></span></button>
         </div>
       </header>
@@ -104,7 +90,7 @@
               <option value="Auto">Réponse auto</option><option value="Texte">Texte</option><option value="Schéma">Schéma</option>
             </select>
             <div class="composer-spacer"></div>
-            <button id="mic" type="button" class="icon-button" title="{{ 'Dicter une question' if vocal else 'Installez les dépendances vocales pour dicter' }}" aria-label="Dicter une question" {% if not vocal %}disabled{% endif %}>{{ icon('mic') }}</button>
+            <button id="mic" type="button" class="icon-button" title="{{ 'Dicter une question' if vocal else 'Dictée indisponible : GROQ_API_KEY manquante' }}" aria-label="Dicter une question" {% if not vocal %}disabled{% endif %}>{{ icon('mic') }}</button>
             <button id="send" class="send-button" type="submit" title="Envoyer" aria-label="Envoyer" disabled>{{ icon('arrow') }}</button>
             <button id="stop" class="send-button" type="button" title="Arrêter la génération" aria-label="Arrêter la génération" hidden>{{ icon('stop') }}</button>
           </div>
@@ -135,7 +121,6 @@
     <p id="import-status" class="import-status" role="status" hidden></p>
     <div id="project-files" class="project-files"></div>
     <div class="dialog-footer">
-      <label>Recherche<select id="search-mode"><option value="auto">Automatique</option><option value="lexical">Lexicale</option><option value="semantic">Approfondie</option></select></label>
       <a id="export" class="outline-button" hidden>{{ icon('download') }} Exporter (.md)</a>
     </div>
   </dialog>
@@ -147,6 +132,5 @@
     <div class="dialog-head"><h2>Renommer la conversation</h2><button class="icon-button" data-close title="Fermer" aria-label="Fermer">{{ icon('close') }}</button></div>
     <form id="rename-form"><label>Titre<input id="rename-value" maxlength="120" required></label><button type="submit" class="primary-button">Enregistrer</button></form>
   </dialog>
-  {% endif %}
 </body>
 </html>

@@ -1,0 +1,8 @@
+.venv/
+.revisiter/
+.env
+.env.*
+API Keys.txt
+tests/
+__pycache__/
+*.egg-info/
