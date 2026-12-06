@@ -15,7 +15,7 @@ de Groq ou Gemini, ni la précision de la transcription.
 
 Vérifications manuelles effectuées le 6 décembre 2026 :
 
-- Questions réelles sur le projet Atlas avec Groq : réponse en flux, citations vérifiées.
+- Questions réelles sur le projet de démo avec Groq : réponse en flux, citations vérifiées.
 - Bascule automatique vers Gemini quand le modèle Groq est indisponible.
 - Module de stockage testé sur un vrai serveur Postgres local.
 - Recherche sémantique : question « paiement par carte » sur un projet où le code dit

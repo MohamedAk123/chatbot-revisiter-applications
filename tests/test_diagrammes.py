@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 import pytest
-from doubles import ATLAS, RecordingModel
+from doubles import DEMO, RecordingModel
 
 from revisiter.analyse_code import construire_relations
 from revisiter.diagrammes import (
@@ -137,13 +137,13 @@ def graphe(documents, modele):
     return MoteurQuestions(chunks, modele, documents=documents)
 
 
-def test_schema_atlas_direct_sans_modele_et_avec_preuves_des_alias():
+def test_schema_demo_direct_sans_modele_et_avec_preuves_des_alias():
     class SansModele:
         def with_structured_output(self, *args, **kwargs):
             raise AssertionError('Le schéma d’appels doit être construit sans le modèle.')
 
     resultat = {}
-    texte = ''.join(graphe(ATLAS, SansModele()).flux({
+    texte = ''.join(graphe(DEMO, SansModele()).flux({
         'question': QUESTION, 'response_format': 'schema'}, resultat))
     schema = resultat['schema']
     assert [n['libelle'] for n in schema['noeuds']] == ['afficher', 'preparer_commande', 'total_panier']
@@ -175,7 +175,7 @@ def test_homonymes_demandent_un_fichier_et_nom_inconnu_est_signale():
     for question in ['Schéma des appels entre afficher et inconnue',
                      'Schéma des appels de afficher et `inconnue`']:
         with pytest.raises(ErreurSchema, match='inconnue'):
-            schema_appels(question, construire_relations(ATLAS), ATLAS)
+            schema_appels(question, construire_relations(DEMO), DEMO)
 
 
 def test_liaisons_possibles_non_transformees_en_appels_certains():
@@ -211,16 +211,16 @@ def test_graphe_borne_et_preuves_trop_longues_refusees_avant_modele():
 
 
 def test_references_hors_fichier_rejetees():
-    relations = deepcopy(construire_relations(ATLAS))
+    relations = deepcopy(construire_relations(DEMO))
     lien = next(l for l in relations['edges'] if l['kind'] == 'call')
     lien['reference'] = 'app/interface.py:L999-L999'
     with pytest.raises(ErreurSchema, match='dépasse les lignes'):
-        schema_appels(QUESTION, relations, ATLAS)
+        schema_appels(QUESTION, relations, DEMO)
 
 
 def test_suivi_textuel_ne_reutilise_pas_le_schema_direct():
     modele = RecordingModel()
-    g = graphe(ATLAS, modele)
+    g = graphe(DEMO, modele)
     schema = g.invoke({'question': QUESTION, 'response_format': 'schema'})
     assert not modele.calls
     suivi = g.invoke({'question': 'Explique l’étape 2 du schéma.', 'response_format': 'texte',
@@ -236,6 +236,6 @@ def test_suivi_textuel_ne_reutilise_pas_le_schema_direct():
 def test_interpretations_algorithmes_et_temporalite_conservent_le_modele(question):
     modele = RecordingModel()
     modele.structured_result = proposition()
-    resultat = graphe(ATLAS, modele).invoke({'question': question, 'response_format': 'schema'})
+    resultat = graphe(DEMO, modele).invoke({'question': question, 'response_format': 'schema'})
     assert len(modele.calls) == 1
     assert resultat['schema']['titre'] == 'Calcul du total'

@@ -15,11 +15,11 @@ def test_export_vide_lisible():
 def test_code_et_accents_conserves_sans_casser_les_blocs_du_compte_rendu():
     reponse = "Voici le code :\n```python\nx = 1 < 2\n```\n````\nÉté <script>texte</script>"
     texte = generer_compte_rendu(
-        "Atlas\n# Faux titre", ["nom`particulier.py"],
+        "Revisiter\n# Faux titre", ["nom`particulier.py"],
         [{"role": "assistant", "content": reponse, "sources": []}],
     )
     assert reponse in texte
     assert "`````text\n" + reponse + "\n`````" in texte
-    assert "```text\nAtlas\n# Faux titre\n```" in texte
+    assert "```text\nRevisiter\n# Faux titre\n```" in texte
     assert "````text\nnom`particulier.py\n````" not in texte  # La clôture minimale suffit ici.
     assert "```text\nnom`particulier.py\n```" in texte

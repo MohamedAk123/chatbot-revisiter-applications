@@ -2,10 +2,15 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Importez votre code, posez vos questions et obtenez des réponses qui citent les lignes exactes.">
+  <meta name="theme-color" content="#ffffff">
   <meta name="csrf-token" content="{{ csrf }}">
   <title>Revisiter — Atelier de code</title>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/epilogue-latin-wght.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/jetbrains-mono-latin-wght.woff2') }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}">
+  <script src="{{ url_for('static', filename='intro.js') }}"></script>
   <script src="{{ url_for('static', filename='chat.js') }}" defer></script>
 </head>
 <body>
@@ -26,9 +31,21 @@
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5a1 1 0 0 0-1-1H6a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4ZM14 6l4 4"/></symbol>
   </svg>
   {% macro icon(name) %}<svg class="icon" aria-hidden="true"><use href="#i-{{ name }}"></use></svg>{% endmacro %}
+  <div class="splash" aria-hidden="true">
+    <div class="intro-rays"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="intro-logo">
+      <span class="intro-mark"><svg viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16"/></svg></span>
+      <span class="intro-word">revisiter<span class="brand-point">.</span></span>
+    </div>
+    <div class="intro-load"><span></span></div>
+  </div>
   <div id="atelier" class="layout">
     <button id="sidebar-scrim" class="scrim" aria-label="Fermer l’historique" hidden></button>
     <aside class="sidebar" id="sidebar" aria-label="Historique des conversations">
@@ -59,23 +76,44 @@
       </header>
       <section id="scroll-area" class="scroll-area" aria-label="Discussion">
         <div id="welcome" class="welcome">
-          <div class="welcome-mark">{{ icon('code') }}</div>
-          <p class="eyebrow">VOTRE ATELIER DE CODE</p>
-          <h1>Que voulez-vous explorer&nbsp;?</h1>
-          <p class="welcome-description">Importez votre projet, posez une question et retrouvez les lignes qui éclairent la réponse.</p>
-          <div class="suggestions">
-            <button class="suggestion" data-prompt="Quel est le rôle de chacun des fichiers importés ?">
-              <span class="suggestion-icon">{{ icon('file') }}</span><span><strong>Comprendre les fichiers</strong><small>Obtenir un aperçu du projet</small></span>{{ icon('ne') }}
-            </button>
-            <button class="suggestion" data-prompt="Crée un schéma des appels entre les fonctions.">
-              <span class="suggestion-icon blue">{{ icon('diagram') }}</span><span><strong>Tracer les appels</strong><small>Visualiser les liens du code</small></span>{{ icon('ne') }}
-            </button>
-            <button class="suggestion" data-prompt="Quelles améliorations du code recommandes-tu ? Appuie-toi sur des lignes précises.">
-              <span class="suggestion-icon amber">{{ icon('spark') }}</span><span><strong>Trouver des améliorations</strong><small>Repérer les points à vérifier</small></span>{{ icon('ne') }}
-            </button>
-            <button class="suggestion" id="demo">
-              <span class="suggestion-icon lime">{{ icon('code') }}</span><span><strong>Essayer avec Atlas</strong><small>Charger un exemple prêt à analyser</small></span>{{ icon('ne') }}
-            </button>
+          <div class="hero">
+            <div class="hero-copy">
+              <p class="eyebrow"><span class="live-dot"></span>Assistant de lecture de code</p>
+              <h1 class="hero-title"><span class="line"><span>Votre code, expliqué</span></span> <span class="line"><span><em>ligne</em> par ligne.</span></span></h1>
+              <p class="welcome-description">Importez un projet ou un dépôt GitHub, posez votre question : chaque réponse cite le fichier et les lignes exactes.</p>
+              <button class="demo-button" id="demo" type="button">{{ icon('play') }}<span>Démo rapide avec Revisiter</span></button>
+            </div>
+            <div class="hero-demo" aria-hidden="true">
+              <div class="demo-window">
+                <div class="demo-bar"><span class="demo-dots"><i></i><i></i><i></i></span><span class="demo-path">revisiter / app</span></div>
+                <div class="demo-tabs"><span class="demo-tab is-active">panier.py</span><span class="demo-tab">service.py</span><span class="demo-tab">interface.py</span></div>
+                <div class="demo-code">
+                  <div class="demo-hl"></div>
+                  <pre class="demo-file is-active"><b>1</b>def total_panier(prix):
+<b>2</b>    return sum(prix)
+<b>3</b>
+<b>4</b></pre>
+                  <pre class="demo-file"><b>1</b>from .panier import total_panier as total
+<b>2</b>
+<b>3</b>def preparer_commande(prix):
+<b>4</b>    return total(prix)</pre>
+                  <pre class="demo-file"><b>1</b>from .service import preparer_commande
+<b>2</b>
+<b>3</b>def afficher(prix):
+<b>4</b>    return preparer_commande(prix)</pre>
+                </div>
+                <div class="demo-chat">
+                  <p class="demo-q"><span class="demo-q-text"></span><span class="demo-caret"></span></p>
+                  <div class="demo-a"><span class="demo-mark">{{ icon('code') }}</span><div><p class="demo-a-text"></p><span class="demo-chip"></span></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="hero-foot">
+            <div class="ticker" aria-label="Types de fichiers acceptés"><div class="ticker-track">
+              {% for _ in range(2) %}<span class="ticker-run"{% if loop.index == 2 %} aria-hidden="true"{% endif %}>{% for ext in ['.py', '.ipynb', '.js', '.ts', '.tsx', '.vue', '.svelte', '.java', '.kt', '.cs', '.cpp', '.go', '.rs', '.php', '.rb', '.swift', '.dart', '.sql', '.yaml', '.md'] %}<span>{{ ext }}</span>{% endfor %}</span>{% endfor %}
+            </div></div>
+            <button id="motion-toggle" class="motion-toggle" type="button" aria-pressed="false" aria-label="Mettre les animations en pause" title="Mettre les animations en pause">{{ icon('pause') }}</button>
           </div>
         </div>
         <div id="messages" class="messages" aria-live="off"></div>

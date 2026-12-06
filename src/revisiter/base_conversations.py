@@ -73,6 +73,12 @@ class Stockage:
         return {'id': ligne[0], 'name': ligne[1], 'version': ligne[2], 'can_edit': True,
                 'snapshot': json.loads(ligne[3])}
 
+    def supprimer_projet(self, projet, owner):
+        with self.connexion() as db:
+            db.execute('DELETE FROM conversations WHERE id=%s AND owner=%s', (projet, owner))
+            if db.rowcount != 1:
+                raise AccesRefuse('Conversation inaccessible.')
+
     def enregistrer_projet(self, nom, snapshot, *, owner, projet=None, version=None):
         if not isinstance(nom, str) or not 1 <= len(nom.strip()) <= 120:
             raise ValueError('Donnez un nom de conversation (120 caractères maximum).')

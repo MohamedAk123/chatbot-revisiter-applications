@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from langchain_core.messages import AIMessage, AIMessageChunk
 
-from revisiter.serveur_flask import DEMO as ATLAS  # noqa: F401 — Projet de démonstration partagé par les tests.
+from revisiter.serveur_flask import DEMO  # noqa: F401 — Projet de démonstration partagé par les tests.
 
 
 class RecordingModel:

@@ -110,6 +110,7 @@ function atelier() {
     byId("send").disabled = blocked || readonly || !question.value.trim();
     byId("send").hidden = !!activeJob;
     byId("stop").hidden = !activeJob;
+    byId("composer").classList.toggle("busy", !!activeJob);
     byId("attach").disabled = blocked;
     byId("new-chat").disabled = blocked;
     byId("demo").disabled = blocked;
@@ -141,7 +142,7 @@ function atelier() {
       const entry = button("history-item", item.name, () => openChat(item.id), "chat");
       entry.title = item.name;
       if (item.id === current?.id) entry.setAttribute("aria-current", "true");
-      return entry;
+      return withDelete(entry, "Supprimer la conversation « " + item.name + " »", () => deleteChat(item.id));
     }));
     if (!filtered.length) {
       byId("history").append(element("p", "", all.length ? "Aucun résultat." : "Vos conversations apparaîtront ici."));
@@ -152,6 +153,66 @@ function atelier() {
   async function refreshHistory() {
     all = await api(conversations);
     renderHistory();
+  }
+
+  // Suppression en deux clics : le premier arme le bouton (rouge), le second confirme dans les 3 s.
+  function withDelete(main, label, action) {
+    const row = element("div", "item-row");
+    const remove = element("button", "item-delete");
+    remove.type = "button";
+    remove.append(icon("trash"));
+    let armed = null;
+    const reset = () => {
+      armed = null;
+      remove.classList.remove("armed");
+      remove.title = label;
+      remove.setAttribute("aria-label", label);
+    };
+    reset();
+    remove.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      if (!armed) {
+        remove.classList.add("armed");
+        remove.title = "Cliquer encore pour confirmer";
+        remove.setAttribute("aria-label", label + " : cliquer encore pour confirmer");
+        armed = setTimeout(reset, 3000);
+        return;
+      }
+      clearTimeout(armed);
+      remove.disabled = true;
+      await action();
+    });
+    row.append(main, remove);
+    return row;
+  }
+
+  async function deleteChat(id) {
+    if (busy) return;
+    try {
+      await request(conversations + "/" + id, "DELETE");
+      if (current?.id === id) {
+        opening++;
+        selectChat(null);
+        draft("");
+      }
+      notice("Conversation supprimée.");
+      await refreshHistory();
+    } catch (error) {
+      notice(error.message, true);
+      renderHistory();
+    }
+  }
+
+  async function deleteFile(name) {
+    if (busy || !current) return;
+    try {
+      const result = await api(url("/files?name=" + encodeURIComponent(name)), "DELETE");
+      current.files = result.files;
+      importStatus(name + " a été retiré de la conversation.");
+    } catch (error) {
+      importStatus(error.message);
+    }
+    renderFiles();
   }
 
   async function openSource(name) {
@@ -224,9 +285,11 @@ function atelier() {
     if (message.sources?.length) {
       const sources = element("div", "source-list");
       sources.setAttribute("aria-label", "Sources");
-      for (const source of message.sources) {
-        sources.append(button("source-chip", source, () => openSource(source)));
-      }
+      message.sources.forEach((source, index) => {
+        const chip = button("source-chip", source, () => openSource(source));
+        chip.style.setProperty("--i", index);
+        sources.append(chip);
+      });
       body.append(sources);
     }
     const actions = element("div", "response-actions");
@@ -238,7 +301,13 @@ function atelier() {
     copy.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(message.content);
+        copy.querySelector("use").setAttribute("href", "#i-check");
+        copy.classList.add("done");
         notice("Réponse copiée.");
+        setTimeout(() => {
+          copy.querySelector("use").setAttribute("href", "#i-copy");
+          copy.classList.remove("done");
+        }, 1600);
       } catch {
         notice("La copie est bloquée par le navigateur.", true);
       }
@@ -256,8 +325,10 @@ function atelier() {
     const files = current?.files || [];
     byId("files-count").hidden = !files.length;
     byId("files-count").textContent = String(files.length);
-    byId("project-files").replaceChildren(...files.map((name) =>
-      button("outline-button", name, () => openSource(name), "file")));
+    byId("project-files").replaceChildren(...files.map((name) => {
+      const entry = button("outline-button", name, () => openSource(name), "file");
+      return current?.can_edit ? withDelete(entry, "Retirer le fichier " + name, () => deleteFile(name)) : entry;
+    }));
     byId("project-caption").textContent = files.length
       ? files.length + (files.length === 1 ? " fichier joint à la conversation." : " fichiers joints à la conversation.")
       : "Les fichiers joints aident Revisiter à citer le code.";
@@ -270,7 +341,12 @@ function atelier() {
     byId("rename").hidden = !current?.can_edit;
     const history = current?.messages || [];
     byId("welcome").hidden = !!history.length;
-    messages.replaceChildren(...history.map((message) => showMessage(message)));
+    // Les messages déjà affichés ne rejouent pas leur animation d’entrée.
+    messages.replaceChildren(...history.map((message) => {
+      const node = showMessage(message);
+      node.classList.add("settled");
+      return node;
+    }));
     renderFiles();
     renderHistory();
     atBottom();
@@ -471,8 +547,8 @@ function atelier() {
     controls();
     try {
       selectChat(await api(conversations, "POST", { demo: true }));
-      draft("Quel est le résultat de total_panier([10, -3]) ?");
-      notice("Atlas est prêt. Envoyez la question proposée ou écrivez la vôtre.");
+      draft("Que fait ce projet ?");
+      notice("La démo Revisiter est prête. Envoyez la question proposée ou écrivez la vôtre.");
       await refreshHistory();
     } catch (error) {
       notice(error.message, true);
@@ -481,9 +557,6 @@ function atelier() {
       controls();
     }
   });
-  for (const suggestion of document.querySelectorAll("[data-prompt]")) {
-    suggestion.addEventListener("click", () => draft(suggestion.dataset.prompt));
-  }
   for (const id of ["attach", "project-open"]) {
     byId(id).addEventListener("click", () => {
       renderFiles();
@@ -528,11 +601,112 @@ function atelier() {
     activeJob?.abort();
   });
   microphone.addEventListener("click", record);
+  heroDemo(byId("welcome"));
   render();
   const id = location.hash.slice(1);
   refreshHistory().then(() => {
     if (all.some((item) => item.id === id)) openChat(id);
   }).catch((error) => notice(error.message, true));
+}
+
+// Fenêtre de démonstration de l’accueil : question tapée, lignes surlignées, source citée.
+function heroDemo(welcome) {
+  const demo = welcome.querySelector(".demo-window");
+  const toggle = byId("motion-toggle");
+  const scenes = [
+    { file: 0, lines: [1, 2], q: "Que fait ce projet ?",
+      a: "Il calcule le total d’un panier : total_panier additionne tous les prix.", chip: "app/panier.py:1-2" },
+    { file: 1, lines: [1, 4], q: "Qui appelle total_panier ?",
+      a: "preparer_commande, via l’alias total importé ligne 1.", chip: "app/service.py:1-4" },
+    { file: 2, lines: [3, 4], q: "Que fait afficher() ?",
+      a: "Elle transmet les prix à preparer_commande, sans autre traitement.", chip: "app/interface.py:3-4" },
+  ];
+  const tabs = demo.querySelectorAll(".demo-tab");
+  const files = demo.querySelectorAll(".demo-file");
+  const highlight = demo.querySelector(".demo-hl");
+  const question = demo.querySelector(".demo-q-text");
+  const answer = demo.querySelector(".demo-a-text");
+  const chip = demo.querySelector(".demo-chip");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let paused = reduced;
+  let timer = 0;
+  let scene = 0;
+  let step = 0;
+
+  function show(index) {
+    const s = scenes[index];
+    tabs.forEach((tab, i) => tab.classList.toggle("is-active", i === s.file));
+    files.forEach((file, i) => file.classList.toggle("is-active", i === s.file));
+    highlight.style.setProperty("--from", s.lines[0] - 1);
+    highlight.style.setProperty("--span", s.lines[1] - s.lines[0] + 1);
+  }
+
+  // Une scène = taper la question, surligner, répondre, tenir, puis passer à la suivante.
+  function tick() {
+    const s = scenes[scene];
+    let delay;
+    if (step === 0) {
+      show(scene);
+      demo.classList.remove("answered", "lit");
+      question.textContent = "";
+      answer.textContent = s.a;
+      chip.textContent = s.chip;
+      step = 1;
+      delay = 500;
+    } else if (step === 1) {
+      question.textContent = s.q.slice(0, question.textContent.length + 1);
+      if (question.textContent.length === s.q.length) step = 2;
+      delay = 28 + Math.random() * 40;
+    } else if (step === 2) {
+      demo.classList.add("lit");
+      step = 3;
+      delay = 650;
+    } else if (step === 3) {
+      demo.classList.add("answered");
+      step = 4;
+      delay = 3400;
+    } else {
+      scene = (scene + 1) % scenes.length;
+      step = 0;
+      delay = 0;
+    }
+    timer = setTimeout(run, delay);
+  }
+
+  function run() {
+    timer = 0;
+    if (paused) return;
+    // Rien à animer quand l’accueil est masqué : on revérifie plus tard.
+    if (welcome.hidden || !demo.offsetParent) { timer = setTimeout(run, 800); return; }
+    tick();
+  }
+
+  function setPaused(value) {
+    paused = value;
+    document.documentElement.classList.toggle("motion-paused", paused);
+    toggle.setAttribute("aria-pressed", String(paused));
+    const label = paused ? "Reprendre les animations" : "Mettre les animations en pause";
+    toggle.title = label;
+    toggle.setAttribute("aria-label", label);
+    toggle.querySelector("use").setAttribute("href", paused ? "#i-play" : "#i-pause");
+    const ground = welcome.querySelector("[data-fx]")?.__fx;
+    if (ground) paused ? ground.pause() : ground.resume();
+    if (!paused && !timer) run();
+  }
+
+  toggle.addEventListener("click", () => setPaused(!paused));
+  if (reduced) {
+    // Image fixe et complète : la première scène déjà répondue.
+    show(0);
+    question.textContent = scenes[0].q;
+    answer.textContent = scenes[0].a;
+    chip.textContent = scenes[0].chip;
+    demo.classList.add("lit", "answered");
+    toggle.hidden = true;
+    return;
+  }
+  // Démarre une fois l’entrée du site jouée.
+  timer = setTimeout(run, document.documentElement.classList.contains("intro") ? 2800 : 600);
 }
 
 async function wavMono(blob) {

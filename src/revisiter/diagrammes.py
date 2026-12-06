@@ -342,7 +342,7 @@ def schema_appels(question, graphe, documents, budget=6000):
     fleches = []
     for l in sorted(liens, key=lambda l: (positions[l['from']], positions[l['to']], l['reference'])):
         refs = [source(l['reference'])]
-        # L'import explique notamment l'alias total -> total_panier dans Atlas.
+        # L'import explique notamment l'alias total -> total_panier dans le projet de démo.
         for imp in graphe['edges']:
             if len(refs) >= 3:
                 break

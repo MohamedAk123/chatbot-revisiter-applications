@@ -33,7 +33,7 @@ def evenements(reponse):
     return [json.loads(ligne) for ligne in reponse.text.splitlines()]
 
 
-def test_atlas_reponse_et_source_persistantes(app):
+def test_demo_reponse_et_source_persistantes(app):
     client = app.test_client()
     csrf = page(client)
     url = creer(client, csrf, demo=True)
@@ -137,3 +137,25 @@ def test_vercel_exige_une_cle_de_session_fixe(tmp_path, monkeypatch):
     monkeypatch.setenv("REVISITER_WEB_SECRET", "secret-de-test")
     serveur = serveur_flask.create_app({"REVISITER_DATA_DIR": tmp_path})
     assert serveur.config["SESSION_COOKIE_SECURE"] and serveur.config["TRUSTED_HOSTS"] is None
+
+
+def test_retirer_un_fichier_de_la_conversation(app):
+    client = app.test_client()
+    csrf = page(client)
+    url = creer(client, csrf, demo=True)
+    reponse = client.delete(url + "/files", query_string={"name": "README.md"}, headers=csrf)
+    assert reponse.status_code == 200 and "README.md" not in reponse.json["files"]
+    assert client.get(url).json["files"] == reponse.json["files"]
+    assert client.get(url + "/file", query_string={"name": "README.md"}).status_code == 404
+    assert client.delete(url + "/files", query_string={"name": "absent.py"}, headers=csrf).status_code == 404
+    assert client.delete(url + "/files", query_string={"name": "app/panier.py"}).status_code == 403
+
+
+def test_supprimer_une_conversation(app):
+    alice, bob = app.test_client(), app.test_client()
+    csrf_alice, csrf_bob = page(alice), page(bob)
+    url = creer(alice, csrf_alice, demo=True)
+    assert bob.delete(url, headers=csrf_bob).status_code == 403
+    assert alice.delete(url, headers=csrf_alice).status_code == 204
+    assert alice.get("/api/conversations").json == []
+    assert alice.get(url).status_code == 403

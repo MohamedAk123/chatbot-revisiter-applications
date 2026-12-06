@@ -48,7 +48,7 @@ from revisiter.recherche_passages import EmbeddingsEnCache
 STATIQUES = Path(__file__).resolve().parents[2] / "public" / "static"
 MARKDOWN = MarkdownIt("commonmark", {"html": False}).disable(["image", "link", "autolink"])
 DEMO = {
-    "README.md": "# Atlas\nExemple pédagogique de calcul de panier.\n",
+    "README.md": "# Revisiter\nExemple pédagogique de calcul de panier.\n",
     "app/panier.py": "def total_panier(prix):\n    return sum(prix)\n",
     "app/service.py": (
         "from .panier import total_panier as total\n\n"
@@ -199,7 +199,7 @@ def create_app(config=None):
     def creer():
         donnees = _objet()
         demo = donnees.get("demo") is True
-        nom = _champ(donnees, "name", 120) or ("Atlas · Démo" if demo else "Nouvelle conversation")
+        nom = _champ(donnees, "name", 120) or ("Revisiter · Démo" if demo else "Nouvelle conversation")
         documents = DEMO if demo else {}
         identifiant, _ = stockage.enregistrer_projet(nom, instantane(documents, {}), owner=g.owner)
         projet, donnees, documents = espace(identifiant)
@@ -216,6 +216,23 @@ def create_app(config=None):
         stockage.enregistrer_projet(nom, projet["snapshot"], projet=projet["id"],
                                      version=projet["version"], owner=g.owner)
         return jsonify(name=nom)
+
+    @app.delete("/api/conversations/<uuid:identifiant>")
+    def supprimer(identifiant):
+        stockage.supprimer_projet(str(identifiant), g.owner)
+        return "", 204
+
+    @app.delete("/api/conversations/<uuid:identifiant>/files")
+    def retirer_fichier(identifiant):
+        projet, _, documents = espace(str(identifiant))
+        nom = request.args.get("name", "")
+        if nom not in documents:
+            raise NotFound("Ce fichier ne fait pas partie de la conversation.")
+        del documents[nom]
+        # Les anciens messages gardent leurs citations ; celles du fichier retiré ne s'ouvrent plus.
+        stockage.enregistrer_projet(projet["name"], {**projet["snapshot"], "documents": documents},
+                                    projet=projet["id"], version=projet["version"], owner=g.owner)
+        return jsonify(files=sorted(documents))
 
     @app.post("/api/conversations/<uuid:identifiant>/files")
     def importer(identifiant):

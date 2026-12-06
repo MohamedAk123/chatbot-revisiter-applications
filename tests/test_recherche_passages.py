@@ -43,7 +43,7 @@ def test_nom_historique_et_question_courante_transmis():
     graph = MoteurQuestions([], model)
     graph.invoke({
         "question": "Quel est le nom du projet ?",
-        "project_name": "Atlas",
+        "project_name": "Revisiter",
         "history": [
             {"role": "user", "content": "Nous travaillons sur un panier."},
             {"role": "assistant", "content": "D’accord."},
@@ -52,7 +52,7 @@ def test_nom_historique_et_question_courante_transmis():
     messages = model.calls[-1]
     assert messages[1].content == "Nous travaillons sur un panier."
     assert messages[2].content == "D’accord."
-    assert "Nom du projet : Atlas" in messages[-1].content
+    assert "Nom du projet : Revisiter" in messages[-1].content
     assert "Quel est le nom du projet ?" in messages[-1].content
     assert "Aucun extrait fourni." in messages[-1].content
 
