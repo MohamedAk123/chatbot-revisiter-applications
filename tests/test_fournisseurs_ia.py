@@ -4,7 +4,13 @@ import pytest
 from langchain_core.messages import AIMessageChunk
 from langchain_core.runnables.fallbacks import RunnableWithFallbacks
 
-from revisiter.fournisseurs_ia import Settings, create_chat_model, load_settings, texte_fragment
+from revisiter.fournisseurs_ia import (
+    Settings,
+    create_chat_model,
+    create_embeddings,
+    load_settings,
+    texte_fragment,
+)
 from revisiter.generation_reponse import ErreurReponse, message_erreur
 
 
@@ -49,3 +55,9 @@ def erreur_http(statut, texte="détail interne gsk_secret"):
 def test_messages_d_erreur_sans_details_techniques(erreur, attendu):
     message = message_erreur(erreur)
     assert attendu in message and "gsk_" not in message
+
+
+def test_embeddings_gemini_seulement_avec_une_cle_google():
+    assert create_embeddings(Settings(groq_api_key="gsk_test")) is None
+    embeddings = create_embeddings(Settings(google_api_key="AIza_test"))
+    assert embeddings.model.endswith("gemini-embedding-001") and embeddings.output_dimensionality == 768

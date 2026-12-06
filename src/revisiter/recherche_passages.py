@@ -1,9 +1,10 @@
-"""Repérage lexical (BM25) du code, après les réponses statiques déterministes."""
+"""Recherche des passages : réponses statiques, puis BM25, reclassé par embeddings Gemini si disponibles."""
 
 import math
 import re
 import unicodedata
 from collections import Counter
+from hashlib import sha256
 from time import perf_counter
 
 from revisiter.analyse_code import (
@@ -31,11 +32,45 @@ def tokens(texte):
     return [m for mot in mots for m in (mot, *mot.split("_")) if len(m) > 1 and m not in STOP]
 
 
+# shortcut: seuls les 32 meilleurs passages BM25 sont reclassés ; un synonyme au-delà n'est pas vu.
+# Passer à pgvector (extension Neon) pour chercher dans tous les passages si les projets grossissent.
+NB_CANDIDATS_SEMANTIQUES = 32
+SEMANTIQUE_INDISPONIBLE = "Recherche lexicale utilisée : la recherche sémantique est indisponible."
+
+
+def cosinus(a, b):
+    norme = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return sum(x * y for x, y in zip(a, b, strict=True)) / norme if norme else 0.0
+
+
+class EmbeddingsEnCache:
+    """Ne redemande pas à Gemini les vecteurs déjà calculés : Vercel ne garde rien en mémoire entre requêtes."""
+
+    def __init__(self, embeddings, cache):
+        self.embeddings, self.cache = embeddings, cache
+        self.modele = getattr(embeddings, "model", "")
+
+    def embed_documents(self, textes):
+        cles = [sha256(f"{self.modele}\n{t}".encode()).hexdigest() for t in textes]
+        connus = self.cache.lire_vecteurs(list(dict.fromkeys(cles)))
+        manquants = {c: t for c, t in zip(cles, textes, strict=True) if c not in connus}
+        if manquants:
+            nouveaux = dict(zip(manquants, self.embeddings.embed_documents(list(manquants.values())), strict=True))
+            self.cache.ecrire_vecteurs(nouveaux)
+            connus.update(nouveaux)
+        return [connus[c] for c in cles]
+
+    def embed_query(self, texte):
+        return self.embeddings.embed_query(texte)
+
+
 class IndexCode:
-    def __init__(self, chunks, documents=None, structures=None):
+    def __init__(self, chunks, documents=None, structures=None, embeddings=None):
         self.chunks = tuple(chunks)
         self.documents = documents or {}
         self.structures = structures
+        self.embeddings = embeddings
+        self.semantique_en_echec = False
         self.relations = None
         self.compteurs = [Counter(tokens(c.source + " " + c.text)) for c in chunks]
         self.frequences = Counter(m for compteur in self.compteurs for m in compteur)
@@ -110,16 +145,27 @@ class IndexCode:
         ancres = [normaliser(a) for a in ancres if any(re.search(r"(?<!\w)" + re.escape(normaliser(a)) + r"(?!\w)", normaliser(c.text)) for c in self.chunks)]
         fichiers_cibles = {c.source for c in self.chunks if normaliser(c.source) in q}
         explicite = bool(fichiers_cibles or ancres)
-        methode = "lexical"
+        methode, avertissement = "lexical", ""
         complet = "\n\n".join(f"[{c.reference}]\n{c.text}" for c in self.chunks)
         if not explicite and len(complet) <= budget:
             ordre = list(range(len(self.chunks)))
             methode = "full_context"
-        else:
+        elif explicite or not self.embeddings or self.semantique_en_echec:
             exacts = [i for i in lexicaux if self.chunks[i].source in fichiers_cibles or any(
                 re.search(r"(?<!\w)" + re.escape(a) + r"(?!\w)", normaliser(self.chunks[i].text)) for a in ancres)]
             voisins = [j for i in exacts for j in (i - 1, i + 1) if 0 <= j < len(self.chunks) and self.chunks[j].source == self.chunks[i].source]
             ordre = list(dict.fromkeys(exacts + voisins)) if exacts else ([i for i in lexicaux if scores[i][1] > 0] or lexicaux)
+            if self.semantique_en_echec and not explicite:
+                avertissement = SEMANTIQUE_INDISPONIBLE
+        else:
+            try:
+                candidats = lexicaux[:NB_CANDIDATS_SEMANTIQUES]
+                trouves = [i for i in candidats if scores[i][1] > 0]
+                ordre, methode = self._reclasser(question, candidats, trouves), "hybrid"
+            except Exception:  # noqa: BLE001 — Le sémantique est un bonus : une panne (quota, réseau) ne doit pas bloquer.
+                self.semantique_en_echec = True
+                ordre = [i for i in lexicaux if scores[i][1] > 0] or lexicaux
+                avertissement = SEMANTIQUE_INDISPONIBLE
         blocs, sources = [], []
         for i in ordre:
             chunk = self.chunks[i]
@@ -134,5 +180,19 @@ class IndexCode:
             raise ValueError("Aucun passage ne tient dans le budget de contexte.")
         return {"context": "\n\n".join(blocs), "sources": sources, "metrics": {
             "method": methode, "retrieval_ms": (perf_counter() - debut) * 1000,
-            "total_chunks": len(self.chunks), "selected_chunks": len(sources),
+            "total_chunks": len(self.chunks), "selected_chunks": len(sources), "warning": avertissement,
         }}
+
+    def _reclasser(self, question, candidats, trouves):
+        """Fusion des rangs (RRF). Seuls les passages où BM25 a trouvé un mot ont un rang lexical :
+        sans mot commun, l'ordre lexical est arbitraire et seul le sens décide."""
+        vecteurs = self.embeddings.embed_documents([self.chunks[i].text for i in candidats])
+        requete = self.embeddings.embed_query(question)
+        proximite = {i: cosinus(requete, v) for i, v in zip(candidats, vecteurs, strict=True)}
+        proches = sorted(candidats, key=proximite.get, reverse=True)
+        rangs = dict.fromkeys(candidats, 0.0)
+        for r, i in enumerate(trouves, start=1):
+            rangs[i] += 1 / (60 + r)
+        for r, i in enumerate(proches, start=1):
+            rangs[i] += 1 / (60 + r)
+        return sorted(candidats, key=rangs.get, reverse=True)

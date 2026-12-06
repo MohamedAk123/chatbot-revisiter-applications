@@ -84,12 +84,12 @@ class MoteurQuestions:
     """
 
     def __init__(self, chunks: list[Chunk], model, top_k=5, max_context_chars=MAX_CONTEXT_CHARS,
-                 documents=None, structures=None):
+                 documents=None, structures=None, embeddings=None):
         if top_k < 1 or max_context_chars < 1:
             raise ValueError("Le nombre et la taille des passages doivent être positifs.")
         self.model, self.top_k, self.budget = model, top_k, max_context_chars
         self.documents, self.structures = documents or {}, structures
-        self.index = IndexCode(chunks, documents, structures)
+        self.index = IndexCode(chunks, documents, structures, embeddings)
 
     def rechercher(self, entree):
         debut = perf_counter()

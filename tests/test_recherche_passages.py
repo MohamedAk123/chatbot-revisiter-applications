@@ -1,15 +1,17 @@
 """Recherche des passages et contexte transmis au modèle."""
 
 import json
+import re
 from threading import Event
 
 import pytest
 from doubles import RecordingModel
 from langchain_core.messages import AIMessage, AIMessageChunk
 
+from revisiter.base_conversations import Stockage
 from revisiter.generation_reponse import MAX_CONTEXT_CHARS, MoteurQuestions
 from revisiter.import_fichiers import Chunk
-from revisiter.recherche_passages import IndexCode
+from revisiter.recherche_passages import EmbeddingsEnCache, IndexCode
 
 
 def test_contexte_borne_et_index_reutilise():
@@ -195,3 +197,66 @@ def test_ancre_de_code_ecarte_les_correspondances_partielles():
     resultat = IndexCode(chunks).rechercher("Explique total_panier.", 4, 6000)
     assert set(resultat["sources"]) == {"a.py:L1-L1", "b.py:L1-L1"}
     assert resultat["metrics"]["method"] == "lexical"
+
+
+class EmbeddingsFactices:
+    """« paiement » et « checkout » ont le même sens ; tout le reste est éloigné."""
+
+    def __init__(self, panne=None):
+        self.documents, self.requetes, self.panne = [], [], panne
+
+    def _vecteur(self, texte):
+        return [1.0, 0.0] if re.search(r"paiement|checkout", texte) else [0.0, 1.0]
+
+    def embed_documents(self, textes):
+        if self.panne:
+            raise self.panne
+        self.documents.append(list(textes))
+        return [self._vecteur(t) for t in textes]
+
+    def embed_query(self, texte):
+        self.requetes.append(texte)
+        return self._vecteur(texte)
+
+
+def projet_boutique():
+    # Assez gros pour dépasser le budget : une sélection est nécessaire.
+    chunks = [Chunk(f"module{i}.py", 1, 1, "def utilitaire():\n    return valeur " + "x" * 900) for i in range(8)]
+    chunks.append(Chunk("caisse.py", 1, 2, "def checkout(panier):\n    return valider(panier) " + "y" * 900))
+    return chunks
+
+
+def test_recherche_semantique_trouve_un_synonyme_absent_du_code():
+    embeddings = EmbeddingsFactices()
+    question = "Où est géré le paiement de la commande ?"
+    sans = IndexCode(projet_boutique()).rechercher(question, 1, 6000)
+    avec = IndexCode(projet_boutique(), embeddings=embeddings).rechercher(question, 1, 6000)
+    assert sans["sources"] != ["caisse.py:L1-L2"]
+    assert avec["sources"] == ["caisse.py:L1-L2"] and avec["metrics"]["method"] == "hybrid"
+    assert len(embeddings.documents[0]) == 9 and embeddings.requetes == [question]
+
+
+def test_question_precise_ou_petit_projet_sans_appel_aux_embeddings():
+    embeddings = EmbeddingsFactices()
+    IndexCode(projet_boutique(), embeddings=embeddings).rechercher("Explique `checkout`.", 2, 6000)
+    IndexCode([Chunk("a.py", 1, 1, "a = 1")], embeddings=embeddings).rechercher("Explique le code.", 2, 6000)
+    assert embeddings.documents == embeddings.requetes == []
+
+
+def test_panne_des_embeddings_bascule_en_lexical_sans_reessayer():
+    embeddings = EmbeddingsFactices(panne=ConnectionError("quota"))
+    index = IndexCode(projet_boutique(), embeddings=embeddings)
+    for _ in range(2):
+        resultat = index.rechercher("Où est géré le paiement ?", 2, 6000)
+        assert resultat["metrics"]["method"] == "lexical" and resultat["sources"]
+    assert "sémantique est indisponible" in resultat["metrics"]["warning"]
+    assert embeddings.requetes == []  # Échec dès les documents : la requête n'est jamais envoyée.
+
+
+def test_vecteurs_en_cache_ne_sont_pas_redemandes(tmp_path):
+    embeddings = EmbeddingsFactices()
+    cache = EmbeddingsEnCache(embeddings, Stockage(tmp_path))
+    premiers = cache.embed_documents(["paiement", "menu", "paiement"])
+    deuxiemes = EmbeddingsEnCache(embeddings, Stockage(tmp_path)).embed_documents(["menu", "paiement"])
+    assert premiers == [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]] and deuxiemes == [[0.0, 1.0], [1.0, 0.0]]
+    assert embeddings.documents == [["paiement", "menu"]]

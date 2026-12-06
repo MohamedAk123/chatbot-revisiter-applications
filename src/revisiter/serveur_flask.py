@@ -29,7 +29,7 @@ from revisiter.dictee_vocale import (
     transcrire_audio,
 )
 from revisiter.export_markdown import generer_compte_rendu
-from revisiter.fournisseurs_ia import create_chat_model, load_settings
+from revisiter.fournisseurs_ia import create_chat_model, create_embeddings, load_settings
 from revisiter.generation_reponse import MoteurQuestions, message_erreur, resoudre_suivi
 from revisiter.import_fichiers import (
     MAX_ARCHIVE_BYTES,
@@ -42,6 +42,7 @@ from revisiter.import_fichiers import (
     preparer_extraits,
     proteger_documents,
 )
+from revisiter.recherche_passages import EmbeddingsEnCache
 
 # Sur Vercel, public/ est servi par le CDN ; en local, Flask sert le même dossier.
 STATIQUES = Path(__file__).resolve().parents[2] / "public" / "static"
@@ -117,8 +118,10 @@ def create_app(config=None):
         documents = dict(fichiers)
         structures = {nom: analyser_structure(nom, contenu) for nom, contenu in fichiers}
         extraits = [p for nom, texte in fichiers for p in preparer_extraits(nom, texte)]
+        embeddings = create_embeddings(configuration)
         moteur = MoteurQuestions(extraits, create_chat_model(configuration), top_k=4,
-                                 documents=documents, structures=structures)
+                                 documents=documents, structures=structures,
+                                 embeddings=EmbeddingsEnCache(embeddings, stockage) if embeddings else None)
         return moteur, structures
 
     @app.before_request

@@ -21,7 +21,7 @@ lignes exactes du code. Projet académique en binôme.
 | Serveur web | Flask (`src/revisiter/serveur_flask.py`), hébergé sur Vercel |
 | Réponses | Groq `openai/gpt-oss-120b`, avec Gemini `gemini-3.5-flash-lite` en secours |
 | Dictée | Groq `whisper-large-v3-turbo` |
-| Recherche | Lexicale (BM25) + analyse syntaxique tree-sitter, sans modèle d’embedding |
+| Recherche | Lexicale (BM25) reclassée par embeddings Gemini `gemini-embedding-001`, + analyse tree-sitter |
 | Conversations | Postgres si `DATABASE_URL` est défini, sinon SQLite local |
 
 ```

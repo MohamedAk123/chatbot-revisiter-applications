@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 
 GROQ_MODELE = "openai/gpt-oss-120b"
 GEMINI_MODELE = "gemini-3.5-flash-lite"
+EMBEDDING_MODELE = "gemini-embedding-001"
+EMBEDDING_DIMENSIONS = 768
 DELAI_SECONDES = 60
 
 
@@ -50,6 +52,17 @@ def create_chat_model(settings: Settings):
         modeles.append(ChatGoogleGenerativeAI(model=settings.gemini_model, api_key=settings.google_api_key,
                                               max_retries=1, timeout=DELAI_SECONDES))
     return modeles[0].with_fallbacks(modeles[1:]) if len(modeles) > 1 else modeles[0]
+
+
+def create_embeddings(settings: Settings):
+    """Vecteurs Gemini pour la recherche sémantique ; None sans clé Google (recherche lexicale seule)."""
+    if not settings.google_api_key:
+        return None
+    from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
+    # shortcut: la bibliothèque n'applique pas de délai aux embeddings ; le plafond global de la requête s'applique.
+    return GoogleGenerativeAIEmbeddings(model=EMBEDDING_MODELE, google_api_key=settings.google_api_key,
+                                        output_dimensionality=EMBEDDING_DIMENSIONS)
 
 
 def texte_fragment(fragment) -> str:

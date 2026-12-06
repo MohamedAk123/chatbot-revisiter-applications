@@ -9,8 +9,12 @@ L’application est un serveur Flask (`src/revisiter/serveur_flask.py`) déploy�
 2. `analyse_code.py` extrait par tree-sitter les déclarations et les appels entre fichiers.
    Ces données permettent des réponses directes, sans modèle : rôle des fichiers,
    inventaire, appelants, calculs simples, schéma des appels.
-3. `recherche_passages.py` sélectionne les passages pertinents (BM25 lexical) dans un budget
-   de 6 000 caractères. Il n’y a pas de modèle d’embedding.
+3. `recherche_passages.py` sélectionne les passages pertinents dans un budget de
+   6 000 caractères. Une question précise (nom de fonction ou de fichier) passe par BM25
+   seul. Sinon, les 32 meilleurs passages BM25 sont reclassés avec les embeddings Gemini
+   (`gemini-embedding-001`, 768 dimensions) : utile quand la question emploie un synonyme
+   absent du code. Les vecteurs sont mis en cache dans la base (table `vecteurs`) ; si
+   Gemini est indisponible, la recherche reste lexicale. Pas de base vectorielle dédiée.
 4. `generation_reponse.py` envoie la question, l’historique récent et les passages au modèle,
    transmet la réponse en flux, puis vérifie les citations (`[fichier:Lx-Ly]`) et
    certaines affirmations calculables. Une réponse contredite n’est pas enregistrée.

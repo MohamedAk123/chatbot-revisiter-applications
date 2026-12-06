@@ -41,6 +41,7 @@ class Stockage:
         with self.connexion() as db:
             db.execute(SCHEMA)
             db.execute('CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner, updated)')
+            db.execute('CREATE TABLE IF NOT EXISTS vecteurs (cle TEXT PRIMARY KEY, vecteur TEXT NOT NULL)')
 
     @contextmanager
     def connexion(self):
@@ -95,6 +96,23 @@ class Stockage:
             if db.fetchone():
                 raise ConflitVersion('Cette conversation a été modifiée ailleurs. Rechargez-la.')
             raise AccesRefuse('Conversation inaccessible.')
+
+
+    def lire_vecteurs(self, cles):
+        """Cache des embeddings : clé = empreinte du modèle et du texte, pas de données d'utilisateur."""
+        resultat = {}
+        with self.connexion() as db:
+            for debut in range(0, len(cles), 500):
+                partie = cles[debut:debut + 500]
+                db.execute('SELECT cle, vecteur FROM vecteurs WHERE cle IN (' + ', '.join(['%s'] * len(partie)) + ')', partie)
+                resultat.update((cle, json.loads(vecteur)) for cle, vecteur in db.fetchall())
+        return resultat
+
+    def ecrire_vecteurs(self, vecteurs):
+        with self.connexion() as db:
+            for cle, vecteur in vecteurs.items():
+                db.execute('INSERT INTO vecteurs VALUES (%s, %s) ON CONFLICT (cle) DO NOTHING',
+                           (cle, json.dumps(vecteur)))
 
 
 class _CurseurSqlite:
