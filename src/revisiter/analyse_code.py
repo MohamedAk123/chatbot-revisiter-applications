@@ -529,12 +529,14 @@ def roles_fichiers(documents, question, budget=6000, analyses=None):
     selection = cibles or documents
     paragraphes, sources, preuves, representes = [], [], {}, []
     for nom, contenu in sorted(selection.items()):
-        if nom.lower().endswith(".ipynb"):
+        if nom.lower().endswith((".ipynb", ".pdf")):
             faits = []
             for source, genre, texte in _extraire_sections(nom, contenu)[:4]:
                 lignes = texte.splitlines()
                 if lignes and len(lignes[0]) <= 1600:
-                    faits.append((f"Notebook Jupyter, cellule {genre} : {_code(lignes[0][:180])}",
+                    debut = (f"PDF, {source.rsplit('#', 1)[-1].replace('page', 'page ')}" if genre == "page"
+                             else f"Notebook Jupyter, cellule {genre}")
+                    faits.append((f"{debut} : {_code(lignes[0][:180])}",
                                   f"{source}:L1-L1", lignes[0]))
         else:
             analyse = analyses[nom] if analyses and nom in analyses else analyser_structure(nom, contenu)

@@ -1,6 +1,6 @@
 # Vérification
 
-La suite de tests (189 tests, environ 5 secondes) couvre l’import, le masquage des
+La suite de tests (212 tests, environ 5 à 10 secondes) couvre l’import (dont PDF et notebooks), le masquage des
 secrets, l’analyse statique, la recherche, les citations, les contrôles de preuves,
 les schémas, le stockage (y compris l’isolement entre navigateurs et les conflits de
 version), l’export, la dictée et les routes Flask (flux, arrêt, erreurs du fournisseur).

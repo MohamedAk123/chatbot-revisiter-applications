@@ -347,3 +347,10 @@ def test_notebooks_et_pdf_ne_sont_pas_listes_comme_non_lus():
     from revisiter.analyse_code import _mention_non_lus
     assert _mention_non_lus(["x.pdf", "n.ipynb"]).count("texte libre") == 1
     assert "b.xyz" in _mention_non_lus(["b.xyz", "n.ipynb"]) and _mention_non_lus(["README.md"]) == ""
+
+
+def test_role_d_un_pdf_cite_ses_pages_sans_marqueur_interne():
+    texte, sources, _ = roles_fichiers({"spec.pdf": "<<<PAGE 1>>>\nLe panier calcule le total."}, "Rôle des fichiers")
+    assert "<<<PAGE" not in texte
+    assert "PDF, page 1" in texte
+    assert sources == ["spec.pdf#page1:L1-L1"]
