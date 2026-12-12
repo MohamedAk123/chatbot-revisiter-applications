@@ -159,3 +159,31 @@ def test_supprimer_une_conversation(app):
     assert alice.delete(url, headers=csrf_alice).status_code == 204
     assert alice.get("/api/conversations").json == []
     assert alice.get(url).status_code == 403
+
+
+def test_import_pdf_ecartes_listes_et_references_de_page(app):
+    from test_import_fichiers import pdf
+
+    client = app.test_client()
+    csrf = page(client)
+    url = creer(client, csrf)
+    envoi = {"files": [(io.BytesIO(pdf("Bonjour")), "doc.pdf"), (io.BytesIO(b"\x89PNG"), "i.png"),
+                       (io.BytesIO(b"{"), "bad.ipynb")]}
+    reponse = client.post(url + "/files", data=envoi, headers=csrf)
+    assert reponse.status_code == 200 and reponse.json["files"] == ["doc.pdf"] and reponse.json["ignored"] == 2
+    assert reponse.json["skipped"] == [{"name": "i.png", "reason": "format non pris en charge"},
+                                       {"name": "bad.ipynb", "reason": "notebook invalide"}]
+    assert "Bonjour" in client.get(url + "/file?name=doc.pdf").json["code"]
+    assert "Bonjour" in client.get(url + "/file?name=doc.pdf%23page1:L1-L1").json["code"]
+    assert client.get(url).status_code == 200  # la conversation se rouvre : le texte stocké est rejoué sans erreur
+
+
+def test_import_rien_de_retenu_cite_les_fichiers_et_413_en_francais(app):
+    client = app.test_client()
+    csrf = page(client)
+    url = creer(client, csrf)
+    reponse = client.post(url + "/files", data={"files": (io.BytesIO(b"%PDF-1.4 x"), "a.pdf")}, headers=csrf)
+    assert reponse.status_code == 400 and "a.pdf (PDF illisible)" in reponse.json["error"]
+    app.config["MAX_CONTENT_LENGTH"] = 10
+    reponse = client.post(url + "/files", data={"files": (io.BytesIO(b"x" * 100), "a.py")}, headers=csrf)
+    assert reponse.status_code == 413 and "volumineux" in reponse.json["error"]

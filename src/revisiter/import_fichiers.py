@@ -40,7 +40,19 @@ ALLOWED_EXTENSIONS = {
 
     # Documentation
     ".md", ".mdx", ".txt", ".rst",
+
+    # PDF : seul le texte extrait est conservé (voir _texte_pdf)
+    ".pdf",
 }
+
+# Fichiers sans extension ou cachés mais utiles pour comprendre un projet.
+NOMS_ACCEPTES = {
+    "dockerfile", "makefile", "license", "procfile", "gemfile",
+    ".gitignore", ".dockerignore", ".editorconfig", ".env.example",
+}
+PAGE_PDF = re.compile(r"(?m)^<<<PAGE (\d+)>>>\n")
+MAX_PDF_PAGES = 50
+MAX_BRUT_BYTES = 4_000_000  # PDF et notebooks avant nettoyage (Vercel coupe de toute façon à 4,5 Mo)
 
 
 @dataclass(frozen=True)
@@ -63,6 +75,11 @@ def numeroter(texte: str) -> str:
 
 
 def _extraire_sections(nom: str, contenu: str) -> list[tuple[str, str, str]]:
+    if nom.lower().endswith(".pdf") and contenu.startswith("<<<PAGE "):
+        # Texte stocké par _texte_pdf : une section par page, numérotée à partir de 1.
+        morceaux = PAGE_PDF.split(contenu)
+        return [(f"{nom}#page{morceaux[i]}", "page", morceaux[i + 1])
+                for i in range(1, len(morceaux) - 1, 2) if morceaux[i + 1].strip()]
     if not nom.lower().endswith(".ipynb"):
         return [(nom, "texte", contenu)]
 
@@ -183,11 +200,110 @@ def chemin_relatif(nom):
     return chemin.as_posix()
 
 
-def exclu(nom):
+def raison_exclusion(nom):
+    """Retourner None si le chemin est accepté, sinon la raison courte du refus."""
     parties = PurePosixPath(nom).parts
-    return (any(p in EXCLUS or p.startswith('.') for p in parties)
-            or parties[-1].lower() in NOMS_EXCLUS
-            or PurePosixPath(nom).suffix.lower() not in ALLOWED_EXTENSIONS)
+    bas = parties[-1].lower()
+    if any(p in EXCLUS for p in parties) or any(p.startswith('.') and p != '.github' for p in parties[:-1]):
+        return 'dossier exclu'
+    if bas in NOMS_EXCLUS:
+        return 'fichier de verrou ou de clé exclu'
+    if bas == '.env' or (bas.startswith('.env.') and bas != '.env.example'):
+        return 'fichier de secrets exclu'
+    if bas in NOMS_ACCEPTES:
+        return None
+    if bas.startswith('.'):
+        return 'fichier caché exclu'
+    if PurePosixPath(nom).suffix.lower() not in ALLOWED_EXTENSIONS:
+        return 'format non pris en charge'
+    return None
+
+
+def exclu(nom):
+    return raison_exclusion(nom) is not None
+
+
+def limite_octets(nom):
+    return MAX_BRUT_BYTES if nom.lower().endswith(('.pdf', '.ipynb')) else MAX_FILE_BYTES
+
+
+def _libelle_limite(nom):
+    return 'plus de 4 Mo' if limite_octets(nom) == MAX_BRUT_BYTES else 'plus de 512 Ko'
+
+
+def _decoder(donnees):
+    if donnees.startswith((b'\xff\xfe', b'\xfe\xff')):
+        try:
+            texte = donnees.decode('utf-16')
+        except UnicodeDecodeError:
+            raise ValueError('encodage non reconnu') from None
+    elif b'\x00' in donnees:
+        raise ValueError('contenu binaire')
+    else:
+        try:
+            texte = donnees.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            # shortcut: dernier recours, un texte Windows est lu en cp1252, sinon latin-1 (tout octet y est valide).
+            try:
+                texte = donnees.decode('cp1252')
+            except UnicodeDecodeError:
+                texte = donnees.decode('latin-1')
+    if '\x00' in texte:
+        raise ValueError('contenu binaire')
+    return texte
+
+
+def _texte_pdf(donnees):
+    """Extraire le texte page par page ; un PDF hostile ne doit jamais provoquer d'erreur 500."""
+    try:
+        from pypdf import PdfReader
+
+        lecteur = PdfReader(io.BytesIO(donnees))
+        if lecteur.is_encrypted:
+            raise ValueError('PDF chiffré')
+        if len(lecteur.pages) > MAX_PDF_PAGES:
+            raise ValueError(f'plus de {MAX_PDF_PAGES} pages')
+        pages, total = [], 0
+        for numero, page in enumerate(lecteur.pages, start=1):
+            texte = '\n'.join(page.extract_text().replace('\x00', '').splitlines()).strip()
+            texte = PAGE_PDF.sub('', texte + '\n').strip()  # un faux marqueur ne doit pas créer de page
+            if texte:
+                pages.append(f'<<<PAGE {numero}>>>\n{texte}')
+                total += len(texte)
+                if total > MAX_FILE_BYTES:
+                    raise ValueError('texte extrait de plus de 512 Ko')
+    except ValueError:
+        raise
+    except Exception:  # noqa: BLE001 - pypdf lève des erreurs variées sur des fichiers corrompus.
+        raise ValueError('PDF illisible') from None
+    if not pages:
+        raise ValueError('PDF scanné (sans texte)')
+    return '\n'.join(pages)
+
+
+def _nettoyer_notebook(nom, texte):
+    """Retirer sorties, pièces jointes et métadonnées : seules les sources des cellules sont citées."""
+    try:
+        _extraire_sections(nom, texte)
+        notebook = json.loads(texte)
+    except ValueError:
+        raise ValueError('notebook invalide') from None
+    cellules = [{'cell_type': c.get('cell_type'), 'source': c.get('source', '')} for c in notebook['cells']]
+    return json.dumps({'nbformat': 4, 'nbformat_minor': 0, 'metadata': {}, 'cells': cellules},
+                      ensure_ascii=False, separators=(',', ':'))
+
+
+def _convertir(nom, donnees):
+    """Octets reçus -> texte stocké. Rejoué sur le texte déjà stocké : doit être idempotent."""
+    suffixe = PurePosixPath(nom).suffix.lower()
+    if suffixe == '.pdf' and b'%PDF-' in donnees[:1024]:
+        return _texte_pdf(donnees)
+    texte = _decoder(donnees)
+    if not texte.strip():
+        raise ValueError('fichier vide')
+    if suffixe == '.pdf' and not texte.startswith('<<<PAGE '):
+        raise ValueError('PDF invalide')
+    return _nettoyer_notebook(nom, texte) if suffixe == '.ipynb' else texte
 
 
 @dataclass
@@ -217,28 +333,27 @@ def fichiers_importes(fichiers, *, origine='Fichiers'):
         raise ValueError('Trop d’entrées dans cette sélection.')
     for fichier in fichiers:
         nom = chemin_relatif(fichier.name)
-        if exclu(nom):
-            resultat.ignores.append((nom, 'format ou dossier exclu'))
+        raison = raison_exclusion(nom)
+        if raison:
+            resultat.ignores.append((nom, raison))
             continue
         if nom.casefold() in noms:
             raise ValueError('Deux chemins identiques ou différents uniquement par la casse sont présents : ' + nom)
         noms.add(nom.casefold())
-        if fichier.size > MAX_FILE_BYTES:
-            resultat.ignores.append((nom, 'plus de 512 Ko'))
+        if fichier.size > limite_octets(nom):
+            resultat.ignores.append((nom, _libelle_limite(nom)))
             continue
         donnees = fichier.getvalue()
-        if len(donnees) > MAX_FILE_BYTES:
+        if len(donnees) > limite_octets(nom):
             raise ValueError('La taille déclarée d’un fichier est incorrecte.')
-        if b'\x00' in donnees:
-            resultat.ignores.append((nom, 'contenu binaire'))
-            continue
         try:
-            texte = donnees.decode('utf-8-sig')
-        except UnicodeDecodeError:
-            resultat.ignores.append((nom, 'encodage UTF-8 requis'))
+            texte = _convertir(nom, donnees)
+        except ValueError as erreur:
+            resultat.ignores.append((nom, str(erreur)))
             continue
-        if not texte.strip():
-            resultat.ignores.append((nom, 'fichier vide'))
+        donnees = texte.encode('utf-8')
+        if len(donnees) > MAX_FILE_BYTES:
+            resultat.ignores.append((nom, 'plus de 512 Ko'))
             continue
         total += len(donnees)
         if len(resultat.fichiers) >= MAX_FILES or total > MAX_PROJECT_BYTES:
@@ -267,11 +382,14 @@ def lire_zip(donnees, *, origine='Archive ZIP'):
                     continue
                 if info.flag_bits & 1:
                     raise ValueError('Les archives chiffrées ne sont pas prises en charge.')
-                if exclu(chemin) or exclu(nom) or info.file_size > MAX_FILE_BYTES:
-                    ignores.append((nom, 'format, dossier ou taille exclu'))
+                raison = raison_exclusion(chemin) or raison_exclusion(nom)
+                if not raison and info.file_size > limite_octets(nom):
+                    raison = _libelle_limite(nom)
+                if raison:
+                    ignores.append((nom, raison))
                     continue
                 with archive.open(info) as flux:
-                    contenu = flux.read(MAX_FILE_BYTES + 1)
+                    contenu = flux.read(limite_octets(nom) + 1)
                 fichiers.append(FichierProjet(nom, contenu))
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError) as erreur:
         raise ValueError('Archive ZIP invalide ou non prise en charge.') from erreur

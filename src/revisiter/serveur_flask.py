@@ -33,9 +33,9 @@ from revisiter.fournisseurs_ia import create_chat_model, create_embeddings, load
 from revisiter.generation_reponse import MoteurQuestions, message_erreur, resoudre_suivi
 from revisiter.import_fichiers import (
     MAX_ARCHIVE_BYTES,
-    MAX_FILE_BYTES,
     FichierProjet,
     fichiers_importes,
+    limite_octets,
     lire_github,
     lire_zip,
     preparer_document,
@@ -162,6 +162,9 @@ def create_app(config=None):
     @app.errorhandler(409)
     @app.errorhandler(413)
     def erreur_http(erreur):
+        if erreur.code == 413:
+            return jsonify(error="Envoi trop volumineux : divisez-le en plusieurs imports, "
+                                 "ou utilisez un ZIP plus petit ou l’import GitHub."), 413
         return jsonify(error=erreur.description), erreur.code
 
     @app.get("/")
@@ -249,16 +252,20 @@ def create_app(config=None):
                 importation = lire_zip(uploads[0].stream.read(MAX_ARCHIVE_BYTES + 1))
             else:
                 importation = fichiers_importes([
-                    FichierProjet(f.filename or "", f.stream.read(MAX_FILE_BYTES + 1)) for f in uploads
+                    FichierProjet(f.filename or "", f.stream.read(limite_octets(f.filename or "") + 1))
+                    for f in uploads
                 ])
         protection = proteger_documents({f.name: f.data.decode("utf-8-sig") for f in importation.fichiers})
         ajouts = protection["documents"]
+        ecartes = [*importation.ignores, *((nom, "instructions suspectes") for nom in protection["excluded"])]
         if not ajouts:
-            raise BadRequest("Aucun fichier de code exploitable. Vérifiez les formats et le contenu.")
+            detail = " ; ".join(f"{nom} ({raison})" for nom, raison in ecartes[:3])
+            if len(ecartes) > 3:
+                detail += f" et {len(ecartes) - 3} autre(s)"
+            raise BadRequest("Aucun fichier retenu" + (" : " + detail if detail else "")
+                             + ". Formats : code, notebooks, PDF avec texte, Markdown, configuration.")
         connus = {nom.casefold(): nom for nom in documents}
         for nom, texte in ajouts.items():
-            if nom.lower().endswith(".ipynb"):
-                preparer_document(nom, texte)
             ancien = connus.get(nom.casefold())
             if ancien is not None and (ancien != nom or documents[ancien] != texte):
                 raise Conflict("Un fichier a changé. Importez cette version dans une nouvelle conversation.")
@@ -268,7 +275,8 @@ def create_app(config=None):
         stockage.enregistrer_projet(projet["name"], snapshot, projet=projet["id"],
                                      version=projet["version"], owner=g.owner)
         secrets_masques = sum(f["kind"] != "instruction suspecte à examiner" for f in protection["findings"])
-        return jsonify(files=sorted(documents), ignored=len(importation.ignores) + len(protection["excluded"]),
+        return jsonify(files=sorted(documents), ignored=len(ecartes),
+                       skipped=[{"name": nom, "reason": raison} for nom, raison in ecartes[:50]],
                        secrets=secrets_masques)
 
     @app.get("/api/conversations/<uuid:identifiant>/file")
@@ -280,14 +288,14 @@ def create_app(config=None):
         reference = re.fullmatch(r"(.+):L([1-9]\d{0,6})(?:-L([1-9]\d{0,6}))?", nom)
         if reference:
             source, debut, fin = reference[1], int(reference[2]), int(reference[3] or reference[2])
-            if debut <= fin and fin - debut <= 500 and source in documents and not source.lower().endswith(".ipynb"):
+            if debut <= fin and fin - debut <= 500 and source in documents and not source.lower().endswith((".ipynb", ".pdf")):
                 lignes = documents[source].splitlines()
                 if fin <= len(lignes):
                     premier, dernier = max(1, debut - 3), min(len(lignes), fin + 3)
                     code = "\n".join(f"{i:>4}  {lignes[i - 1]}" for i in range(premier, dernier + 1))
                     return jsonify(name=nom, code=code)
             parent = source.split("#", 1)[0]
-            if debut <= fin and parent in documents and parent.lower().endswith(".ipynb"):
+            if debut <= fin and parent in documents and parent.lower().endswith((".ipynb", ".pdf")):
                 passages = [c for c in preparer_extraits(parent, documents[parent]) if c.source == source
                             and c.start_line <= fin and c.end_line >= debut]
                 if passages:

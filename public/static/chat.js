@@ -467,7 +467,9 @@ function atelier() {
       const result = await api(url("/files"), "POST", data);
       current.files = result.files;
       renderFiles();
-      const suffix = result.ignored ? " · " + result.ignored + " écarté(s)" : "";
+      const shown = (result.skipped || []).slice(0, 5).map((item) => item.name + " (" + item.reason + ")");
+      const more = result.ignored > shown.length ? " et " + (result.ignored - shown.length) + " autre(s)" : "";
+      const suffix = result.ignored ? " · écartés : " + shown.join(" ; ") + more : "";
       const secrets = result.secrets ? " · " + result.secrets + " secret(s) masqué(s)" : "";
       importStatus(result.files.length + " fichier(s) dans la conversation" + suffix + secrets + ".");
       await refreshHistory();
@@ -487,7 +489,12 @@ function atelier() {
       for (const file of input.files) {
         data.append("files", file, file.webkitRelativePath || file.name);
       }
-      if (input.files.length) upload(data);
+      const total = [...input.files].reduce((sum, file) => sum + file.size, 0);
+      if (total > 4_000_000) {
+        importStatus("Envoi trop volumineux (" + (total / 1e6).toFixed(1) + " Mo, maximum 4 Mo en ligne). Choisissez un ZIP plus petit ou importez le dépôt depuis GitHub.");
+      } else if (input.files.length) {
+        upload(data);
+      }
       input.value = "";
     });
   }

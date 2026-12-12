@@ -10,7 +10,8 @@ exactes sur lesquelles elle s’appuie. Projet académique réalisé en binôme.
 ## Fonctionnalités
 
 - **Import du code** : fichiers, dossiers, archives ZIP, dépôts GitHub publics et notebooks
-  Jupyter (jusqu’à 300 fichiers). Le code importé n’est jamais exécuté.
+  Jupyter (jusqu’à 300 fichiers). Le code importé n’est jamais exécuté. Les PDF sont lus par
+  leur texte (citations `[doc.pdf#page3:L1-L4]`) ; les fichiers écartés sont listés avec leur raison.
 - **Réponses sourcées** : chaque affirmation renvoie à des lignes précises
   (`[app/panier.py:L1-L2]`), cliquables pour afficher le code cité.
 - **Vérifications automatiques** : une réponse qui cite des lignes inexistantes ou contredit
@@ -112,6 +113,10 @@ exemple « Explique la fonction total_panier » ou « Quels contrôles des entr�
 - L’analyse syntaxique ne résout pas tous les appels dynamiques.
 - Le code importé est envoyé à Groq ou Google pour produire les réponses : n’importez que du
   code que vous avez le droit de partager. Le masquage des secrets par motifs peut en manquer.
+- Formats : code, notebooks (sorties retirées), Markdown, configuration, Dockerfile, Makefile,
+  LICENSE, `.gitignore`, `.github/` et PDF avec texte (50 pages, 4 Mo). Sont écartés : PDF
+  scannés ou chiffrés, images, Word, `.env`, fichiers de plus de 512 Ko (texte extrait ou
+  notebook nettoyé inclus). Encodages lus : UTF-8, UTF-16 avec BOM, sinon cp1252/latin-1.
 - Sur Vercel, un envoi de fichiers est limité à 4,5 Mo ; pour un projet plus gros, utilisez
   l’import d’un dépôt GitHub.
 - L’application en ligne est publique : toute personne ayant le lien consomme le quota
