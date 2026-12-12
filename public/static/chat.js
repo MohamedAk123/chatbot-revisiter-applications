@@ -238,20 +238,10 @@ function atelier() {
     setTimeout(() => URL.revokeObjectURL(object), 1000);
   }
 
+  // Les étapes et liaisons sont déjà dans le texte de la réponse : la carte ne garde que le téléchargement.
   function showSchema(message) {
-    const schema = message.schema;
     const card = element("section", "schema-card");
-    card.append(element("p", "", schema.titre));
-    const list = element("ol");
-    schema.noeuds.forEach((node, index) => {
-      const numero = index + 1;
-      list.append(element("li", "", numero + ". " + node.libelle));
-      for (const link of schema.liens.filter((l) => l.de === numero)) {
-        const label = "↳ " + link.de + " → " + link.vers + (link.libelle ? " · " + link.libelle : "");
-        list.append(element("li", "schema-link", label));
-      }
-    });
-    card.append(list, button("outline-button", "Télécharger le schéma", () => {
+    card.append(button("outline-button", "Télécharger le schéma", () => {
       download(message.mermaid, "schema.mmd");
     }, "download"));
     return card;

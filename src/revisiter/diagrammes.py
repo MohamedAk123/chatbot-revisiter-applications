@@ -69,9 +69,10 @@ def _texte(valeur, maximum, vide=False):
     if not isinstance(valeur, str):
         raise ErreurSchema("Un libellé du schéma n’est pas du texte.")
     valeur = " ".join(valeur.split())
-    if (not valeur and not vide) or len(valeur) > maximum:
-        raise ErreurSchema("Un libellé du schéma est vide ou trop long.")
-    return valeur
+    if not valeur and not vide:
+        raise ErreurSchema("Un libellé du schéma est vide.")
+    # Un libellé trop long est coupé : mieux qu'un schéma entier rejeté pour quelques mots de trop.
+    return valeur if len(valeur) <= maximum else valeur[:maximum - 1].rstrip() + "…"
 
 
 def valider_schema(proposition, references):
@@ -176,22 +177,39 @@ def generer_schema(modele, messages, references):
     return valider_schema(proposition, references)
 
 
-def texte_schema(schema):
-    def litteral(texte):
-        return re.sub(r"([\\`*_{}\[\]<>#!|])", r"\\\1", texte)
+def _code(texte):
+    """Span de code Markdown : le texte du modèle reste littéral sans échappements visibles."""
+    marque = "`" * (max((len(m) for m in re.findall(r"`+", texte)), default=0) + 1)
+    espace = " " if texte.startswith("`") or texte.endswith("`") else ""
+    return f"{marque}{espace}{texte}{espace}{marque}"
 
-    paragraphes = [f"**{litteral(schema['titre'])}**", litteral(schema["explication"])]
+
+def _phrase(texte):
+    """Texte libre du modèle, sans caractères qui ouvriraient du Markdown (code, gras, titre, liste)."""
+    return re.sub(r"^[#>\-+\s]+", "", re.sub(r"[`*]", "", texte))
+
+
+def texte_schema(schema):
+    def references(element):
+        return " ".join(f"[{r}]" for r in element["references"])
+
+    paragraphes = [f"**{_phrase(schema['titre'])}**", _phrase(schema["explication"])]
     if schema["noeuds"]:
-        paragraphes.append("Repères du schéma :\n" + "\n".join(
-            f"{i}. {litteral(noeud['libelle'])} " + " ".join(f"[{r}]" for r in noeud['references'])
+        paragraphes.append("Étapes :\n" + "\n".join(
+            f"{i}. {_code(noeud['libelle'])} {references(noeud)}"
             for i, noeud in enumerate(schema["noeuds"], start=1)
         ))
     if schema["liens"]:
-        paragraphes.append("Liaisons : " + "; ".join(
-            f"{lien['de']} → {lien['vers']}" + (f" ({litteral(lien['libelle'])})" if lien["libelle"] else "")
-            + " " + " ".join(f"[{r}]" for r in lien['references'])
-            for lien in schema["liens"]
-        ))
+        def lien_texte(lien):
+            # Un libellé long se lit mal répété : on renvoie alors à son numéro dans la liste des étapes.
+            depart, arrivee = (
+                _code(libelle) if len(libelle := schema["noeuds"][lien[c] - 1]["libelle"]) <= 40
+                else f"l’étape {lien[c]}" for c in ("de", "vers"))
+            etiquette = lien["libelle"]
+            if etiquette.casefold() in {"appelle", "appellent"}:
+                return f"- {depart} appelle {arrivee} {references(lien)}"
+            return f"- {depart} → {arrivee}" + (f" ({_phrase(etiquette)})" if etiquette else "") + f" {references(lien)}"
+        paragraphes.append("Liaisons :\n" + "\n".join(lien_texte(lien) for lien in schema["liens"]))
     return "\n\n".join(paragraphes)
 
 

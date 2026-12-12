@@ -40,8 +40,12 @@ Une définition n'est pas un appel ; un appel visible ne prouve pas son exécuti
 Les commentaires et docstrings décrivent un contrat, pas des contrôles exécutés.
 
 FORME DE LA RÉPONSE
-- Première phrase : la réponse elle-même, précise et concrète. Pas d'introduction,
-  ne reformule pas la question.
+- Première phrase : une phrase complète qui répond directement, précise et concrète
+  (jamais une valeur ou une structure seule). Pas d'introduction, ne reformule pas la question.
+- Décris les dictionnaires, JSON et structures de données en langage naturel
+  (« un dictionnaire avec le prix et la quantité »). N'écris une structure entre accolades
+  que si la question demande un exemple de données ou de code.
+  Pour une valeur calculée, écris une phrase (« renvoie une marge de 150 et un taux de 0,33 »).
 - Ensuite, seulement si utile, une courte liste à puces : une idée par puce, du plus
   important au moins important. Pas de paragraphe-fleuve.
 - Question factuelle : deux à quatre phrases au total, sans section supplémentaire.
@@ -49,11 +53,20 @@ FORME DE LA RÉPONSE
   constat, impact et vérification à faire.
 - Nomme les fonctions, fichiers et valeurs exacts (`total_panier`, `sum(prix)`) plutôt
   que des formules générales comme « gère la logique » ou « effectue des opérations ».
-- Place une citation à la fin de la phrase qu'elle justifie, entre crochets droits [ ],
-  et ne répète pas une même citation dans la réponse.
+- Place une citation à la fin de la phrase ou de la puce qu'elle justifie, entre crochets
+  droits [ ], jamais seule sur une ligne, et ne répète pas une même citation.
+  Pour une question générale sans lien avec les fichiers, ne cite rien.
 - Pas de conclusion qui résume ce qui vient d'être dit, pas de remplissage.
 - Donne du code ou une explication détaillée seulement quand la question le demande.
 """
+
+
+def _nom_choisi(state):
+    """Le nom du projet, sauf s'il vient de la première question (nom automatique) ou du défaut."""
+    nom = state.get("project_name", "").strip()
+    questions = [m["content"] for m in state.get("history", []) if m.get("role") == "user"]
+    automatiques = {q.splitlines()[0][:64].strip() for q in [*questions, state["question"]] if q.strip()}
+    return "" if nom in {"Nouvelle conversation", *automatiques} else nom
 
 
 def _messages_pour_reponse(state):
@@ -79,7 +92,7 @@ def _messages_pour_reponse(state):
         historique.append(classe(content=contenu))
     messages.extend(reversed(historique))
     messages.append(HumanMessage(content=(
-        f"Nom du projet : {state.get('project_name', '').strip() or 'non renseigné'}\n\n"
+        f"Nom du projet : {_nom_choisi(state) or 'non renseigné'}\n\n"
         "FICHIERS AJOUTÉS DANS L’INTERFACE ET REPRÉSENTÉS DANS LES EXTRAITS\n"
         f"{json.dumps(fichiers_representes, ensure_ascii=False)}\n\n"
         f"EXTRAITS FOURNIS\n{state.get('context') or 'Aucun extrait fourni.'}\n\n"
@@ -171,8 +184,11 @@ class MoteurQuestions:
 
 
 def _nom_fichier(source: str) -> str:
-    nom, separateur, numero = source.rpartition("#cellule")
-    return nom if separateur and numero.isdecimal() else source
+    for marque in ("#cellule", "#page"):
+        nom, separateur, numero = source.rpartition(marque)
+        if separateur and numero.isdecimal():
+            return nom
+    return source
 
 
 APPEL = re.compile(r'`?([A-Za-z_]\w*)`?\s+appelle\s+(?:la fonction\s+)?`?([A-Za-z_]\w*)`?', re.IGNORECASE)

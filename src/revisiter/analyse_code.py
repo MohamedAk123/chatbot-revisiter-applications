@@ -148,8 +148,7 @@ def inventaire(documents, genre="function", maximum=80, budget=6000, analyses=No
         texte += "Aucune déclaration de ce type repérée dans les fichiers analysés."
     if len(affiches) < len(symboles):
         texte += f"\n\nAffichage de {len(affiches)}/{len(symboles)} déclarations."
-    if _non_analyses(exclus):
-        texte += "\n\nFichiers non lus (format ou syntaxe) : " + ", ".join(_non_analyses(exclus))
+    texte += _mention_non_lus(exclus)
     contexte = "\n\n".join(f"[{s['reference']}]\n{s['header']}" for s in affiches)
     return texte, [s["reference"] for s in affiches], contexte
 
@@ -157,9 +156,16 @@ def inventaire(documents, genre="function", maximum=80, budget=6000, analyses=No
 DOCUMENTATION = {".md", ".mdx", ".txt", ".rst"}
 
 
-def _non_analyses(noms):
-    """Les fichiers de documentation ne sont pas du code : inutile de les signaler."""
-    return [n for n in noms if Path(n).suffix.lower() not in DOCUMENTATION]
+def _mention_non_lus(noms):
+    """Fichiers illisibles pour l'analyse rapide ; notebooks et PDF sont lus par le modèle, pas par elle."""
+    autres = [n for n in noms if Path(n).suffix.lower() not in DOCUMENTATION | {".ipynb", ".pdf"}]
+    texte = ""
+    if autres:
+        texte += "\n\nFichiers non lus (format ou syntaxe) : " + ", ".join(autres)
+    if any(Path(n).suffix.lower() in {".ipynb", ".pdf"} for n in noms):
+        texte += ("\n\nLes notebooks et PDF ne sont pas couverts par cette réponse rapide : "
+                  "posez la question en texte libre.")
+    return texte
 
 
 def appels_nommes(documents, cible, budget=6000, analyses=None, graphe=None):
@@ -196,9 +202,7 @@ def appels_nommes(documents, cible, budget=6000, analyses=None, graphe=None):
             for reference, (fichier, appelant, code, incertain) in occurrences.items())
     else:
         texte = f"Aucun appel à `{cible}` trouvé dans les fichiers importés."
-    exclus = _non_analyses(graphe["excluded"])
-    if exclus:
-        texte += "\n\nFichiers non lus (format ou syntaxe) : " + ", ".join(exclus)
+    texte += _mention_non_lus(graphe["excluded"])
     contexte = "\n\n".join(f"[{r}]\n{c}" for r, (_, _, c, _) in occurrences.items())
     return texte, list(occurrences), contexte
 
@@ -421,7 +425,26 @@ def est_demande_roles(question):
 def _code(texte):
     """Un fragment littéral, y compris s'il contient des accents graves."""
     marque = "`" * (max((len(m) for m in re.findall(r"`+", texte)), default=0) + 1)
-    return f"{marque} {texte} {marque}"
+    # Les espaces ne servent que si le texte touche un accent grave (sinon `x` suffit).
+    espace = " " if texte.startswith("`") or texte.endswith("`") else ""
+    return f"{marque}{espace}{texte}{espace}{marque}"
+
+
+def _description_json(contenu):
+    """Forme d'un JSON en français : clés de premier niveau, sans rien exécuter."""
+    if len(contenu) > 200_000:
+        return None
+    try:
+        donnees = json.loads(contenu)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(donnees, dict) and donnees:
+        cles = [k for k in donnees if len(k) <= 60][:10]
+        suite = ", etc." if len(donnees) > len(cles) else ""
+        return "fichier JSON dont les clés de premier niveau sont " + ", ".join(_code(k) for k in cles) + suite
+    if isinstance(donnees, list):
+        return f"fichier JSON contenant une liste de {len(donnees)} élément{'s' if len(donnees) > 1 else ''}"
+    return None
 
 
 def _faits_fichier(nom, contenu, analyse):
@@ -467,7 +490,7 @@ def _faits_fichier(nom, contenu, analyse):
         else:
             for appel in sorted(analyse["calls"], key=lambda a: a["line"])[:2]:
                 faits.append(fait("appelle " + _code(appel["name"]), appel["line"], appel["line"]))
-        for s in sorted(analyse["symbols"], key=lambda s: s["line"])[:4]:
+        for s in sorted(analyse["symbols"], key=lambda s: s["line"])[:8]:
             texte = "définit " + ("la classe " if s["kind"] == "class" else "") + _code(s["name"])
             expression, fin = retours.get(s["name"], (None, 0))
             if expression and fin >= s["line"]:
@@ -481,10 +504,19 @@ def _faits_fichier(nom, contenu, analyse):
             "unavailable": "Parseur indisponible",
             "limit": "Limite de lecture syntaxique atteinte",
         }.get(analyse["status"], "Contenu textuel visible")
-        for i, ligne in enumerate(lignes, 1):
-            if ligne.strip() and len(ligne) <= 1600:
-                faits.append(fait(statut + " : " + _code(ligne.strip()[:180]), i, i))
-                break
+        description = _description_json(contenu) if suffixe == ".json" else None
+        if description:
+            for fin in (len(lignes), 30, 15, 8, 3, 1):
+                resume = fait(description, 1, min(fin, len(lignes)))
+                if resume:
+                    faits.append(resume)
+                    break
+        if not any(faits):
+            # Une ligne de ponctuation seule (« { », « --- ») ne dit rien : prendre la première ligne utile.
+            for i, ligne in enumerate(lignes, 1):
+                if re.search(r"\w", ligne) and len(ligne) <= 1600:
+                    faits.append(fait(statut + " : " + _code(ligne.strip()[:180]), i, i))
+                    break
     return [f for f in faits if f]
 
 

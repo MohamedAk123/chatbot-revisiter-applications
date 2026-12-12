@@ -100,3 +100,28 @@ def test_interruption_ferme_le_flux_et_ne_valide_pas_la_reponse(monkeypatch, rai
     with pytest.raises(ErreurReponse):
         list(flux)
     assert ferme and "answer" not in resultat
+
+
+def test_prompt_demande_phrase_complete_donnees_en_langage_naturel_et_citation_jamais_seule():
+    prompt = generation_reponse.QUESTION_SYSTEM_PROMPT
+    assert "phrase complète" in prompt and "langage naturel" in prompt
+    assert "jamais seule sur une ligne" in prompt and "crochets" in prompt
+
+
+def _prompt(nom, question="Que fait panier ?", historique=()):
+    state = {"project_name": nom, "question": question, "history": list(historique)}
+    return generation_reponse._messages_pour_reponse(state)[-1].content
+
+
+def test_nom_du_projet_envoye_seulement_s_il_est_choisi_par_l_utilisateur():
+    assert "Nom du projet : Boutique" in _prompt("Boutique")
+    assert "Nom du projet : non renseigné" in _prompt("Nouvelle conversation")
+    premiere = "C’est quoi ce projet ?"
+    historique = [{"role": "user", "content": premiere}, {"role": "assistant", "content": "Un panier."}]
+    assert "Nom du projet : non renseigné" in _prompt(premiere, "Et les tests ?", historique)
+
+
+def test_nom_fichier_reconnait_cellules_et_pages():
+    nom = generation_reponse._nom_fichier
+    assert nom("a.ipynb#cellule2") == "a.ipynb" and nom("doc.pdf#page3") == "doc.pdf"
+    assert nom("a.py") == "a.py" and nom("a#pagex") == "a#pagex"

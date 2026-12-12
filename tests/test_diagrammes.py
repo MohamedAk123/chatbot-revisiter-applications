@@ -100,11 +100,11 @@ def test_un_seul_appel_structure_et_suivi_textuel_avec_blocs_dans_historique():
     assert modele.structured_schema["properties"]["noeuds"]["maxItems"] == 8
     assert "1: demo.py:L4-L6" in modele.calls[0][-1].content
     assert "return sum(prix)" in modele.calls[0][-1].content
-    assert "2. Calculer sum(prix)" in texte
+    assert "2. `Calculer sum(prix)` [demo.py:L4-L6]" in texte
     suivi = graphe.invoke({"question": "Explique l’étape 2 du schéma.", "response_format": "texte",
                           "history": [{"role": "assistant", "content": texte}]})
     assert suivi["schema"] is None
-    assert any(m.type == "ai" and "2. Calculer sum(prix)" in m.content for m in modele.calls[-1])
+    assert any(m.type == "ai" and "2. `Calculer sum(prix)`" in m.content for m in modele.calls[-1])
 
 
 def test_sans_fichier_le_modele_n_est_pas_appele():
@@ -239,3 +239,26 @@ def test_interpretations_algorithmes_et_temporalite_conservent_le_modele(questio
     resultat = graphe(DEMO, modele).invoke({'question': question, 'response_format': 'schema'})
     assert len(modele.calls) == 1
     assert resultat['schema']['titre'] == 'Calcul du total'
+
+
+def test_texte_schema_naturel_sans_echappements_et_libelles_longs_coupes():
+    brut = proposition()
+    brut["noeuds"][0]["libelle"] = "preparer_commande"
+    brut["noeuds"][1]["libelle"] = "x" * 120
+    brut["liens"][0]["libelle"] = "appelle"
+    schema = valider_schema(brut, ["demo.py:L4-L6"])
+    texte = texte_schema(schema)
+    assert "\\" not in texte and "Repères" not in texte
+    assert "1. `preparer_commande` [demo.py:L4-L6]" in texte
+    assert "- `preparer_commande` appelle l’étape 2" in texte
+    assert len(schema["noeuds"][1]["libelle"]) == 80 and schema["noeuds"][1]["libelle"].endswith("…")
+    brut["noeuds"][0]["libelle"] = "  "
+    with pytest.raises(ErreurSchema, match="vide"):
+        valider_schema(brut, ["demo.py:L4-L6"])
+
+
+def test_liaisons_renvoient_a_l_etape_quand_le_libelle_est_long():
+    brut = proposition()
+    brut["noeuds"][0]["libelle"] = "Lire " + "très long " * 8
+    texte = texte_schema(valider_schema(brut, ["demo.py:L4-L6"]))
+    assert "- l’étape 1 → `Calculer sum(prix)`" in texte
