@@ -6,3 +6,5 @@ API Keys.txt
 tests/
 __pycache__/
 *.egg-info/
+presentation/
+rapport/
