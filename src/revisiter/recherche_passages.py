@@ -123,7 +123,10 @@ class IndexCode:
                     'metrics': {'method': 'static', 'retrieval_ms': (perf_counter() - debut) * 1000}}
         appel = re.search(r"\bappelle(?:nt)?\s+(?:la\s+fonction\s+)?`?([a-z_]\w*)", question, re.IGNORECASE)
         if static and self.documents and appel and re.search(r"\bfichiers?\b|\bqui\s+appelle", q) and not re.search(r"\b(pourquoi|comment|but|role|risques?|modifi\w*)\b", q):
-            texte, sources, contexte = appels_nommes(self.documents, appel[1], budget, analyses=self.structures)
+            if self.relations is None:
+                self.relations = construire_relations(self.documents, self.structures)
+            texte, sources, contexte = appels_nommes(self.documents, appel[1], budget,
+                                                     analyses=self.structures, graphe=self.relations)
             return {"context": contexte, "sources": sources, "direct_answer": texte,
                     "metrics": {"method": "static", "retrieval_ms": (perf_counter() - debut) * 1000}}
         if static and self.documents and re.search(r"\b(liste|inventaire|enumere|noms)\b", q) and re.search(r"\b(fonctions?|methodes?|classes?)\b", q) and not re.search(r"\b(explique|role|fonctionnement|risques?|problemes?|erreurs?|tests?|modifi\w*|corrig\w*|parametres?|retourn\w*)\b", q):

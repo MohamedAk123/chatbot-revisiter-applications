@@ -257,6 +257,28 @@ function atelier() {
     return card;
   }
 
+  // Les références [fichier:Lx-Ly] du texte deviennent de petites puces cliquables.
+  function linkCitations(root) {
+    const pattern = /\[([^\]\n]+:L\d+(?:-L\d+)?)\]/g;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest("pre, code")) nodes.push(walker.currentNode);
+    }
+    for (const node of nodes) {
+      const parts = node.textContent.split(pattern);
+      if (parts.length === 1) continue;
+      node.replaceWith(...parts.map((part, i) => {
+        if (i % 2 === 0) return part;
+        const chip = element("button", "cite-chip", part.split("/").pop());
+        chip.type = "button";
+        chip.title = "Voir " + part;
+        chip.addEventListener("click", () => openSource(part));
+        return chip;
+      }));
+    }
+  }
+
   function showMessage(message, streaming = false) {
     const user = message.role === "user";
     const article = element("article", "message " + message.role);
@@ -272,8 +294,10 @@ function atelier() {
     body.append(element("div", "speaker", "Revisiter"));
     const answer = element("div", streaming ? "answer streaming" : "answer");
     // Seul le rendu Markdown du serveur désactive les balises HTML et médias entrants.
-    if (message.html) answer.innerHTML = message.html;
-    else answer.textContent = message.content;
+    if (message.html) {
+      answer.innerHTML = message.html;
+      linkCitations(answer);
+    } else answer.textContent = message.content;
     body.append(answer);
     if (streaming) {
       const phase = element("div", "phase", "Préparation de la réponse…");

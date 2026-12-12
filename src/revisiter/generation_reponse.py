@@ -38,9 +38,21 @@ Une définition de fonction est du code visible : ne prétends pas que ce code e
 Un nom comme afficher ne prouve pas un affichage : décris les instructions réellement présentes.
 Une définition n'est pas un appel ; un appel visible ne prouve pas son exécution.
 Les commentaires et docstrings décrivent un contrat, pas des contrôles exécutés.
-Réponds directement, en deux à quatre phrases pour une question factuelle.
-Pour une analyse, distingue constat, impact possible et vérification à faire.
-Donne du code ou une explication détaillée quand la question le demande.
+
+FORME DE LA RÉPONSE
+- Première phrase : la réponse elle-même, précise et concrète. Pas d'introduction,
+  ne reformule pas la question.
+- Ensuite, seulement si utile, une courte liste à puces : une idée par puce, du plus
+  important au moins important. Pas de paragraphe-fleuve.
+- Question factuelle : deux à quatre phrases au total, sans section supplémentaire.
+- Seulement si la question demande une analyse (risques, bugs, améliorations) : distingue
+  constat, impact et vérification à faire.
+- Nomme les fonctions, fichiers et valeurs exacts (`total_panier`, `sum(prix)`) plutôt
+  que des formules générales comme « gère la logique » ou « effectue des opérations ».
+- Place une citation à la fin de la phrase qu'elle justifie, entre crochets droits [ ],
+  et ne répète pas une même citation dans la réponse.
+- Pas de conclusion qui résume ce qui vient d'être dit, pas de remplissage.
+- Donne du code ou une explication détaillée seulement quand la question le demande.
 """
 
 
@@ -129,7 +141,8 @@ class MoteurQuestions:
                         raise ErreurReponse("Le délai de génération a été dépassé. La réponse incomplète n’a pas été enregistrée ; réduisez la portée de la question.")
                     if getattr(fragment, "response_metadata", {}).get("finish_reason") in {"length", "MAX_TOKENS"}:
                         raise ErreurReponse("La génération a atteint sa limite. La réponse incomplète n’a pas été enregistrée ; réduisez la portée de la question.")
-                    texte = texte_fragment(fragment)
+                    # gpt-oss écrit parfois 【ref】 : sans crochets droits, la citation échapperait au contrôle.
+                    texte = texte_fragment(fragment).replace("【", "[").replace("】", "]")
                     if texte:
                         premier = premier or perf_counter()
                         morceaux.append(texte)

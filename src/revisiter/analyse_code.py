@@ -141,39 +141,66 @@ def inventaire(documents, genre="function", maximum=80, budget=6000, analyses=No
         if taille + cout <= budget and len(affiches) < maximum:
             affiches.append(symbole)
             taille += cout
-    texte = f"Déclarations nommées repérées par analyse statique : {nombre_analyses}/{len(documents)} fichiers analysés.\n\n"
+    nom_genre = "classes" if genre == "class" else "fonctions"
+    texte = f"{len(symboles)} {nom_genre} déclarées dans le projet :\n\n"
     texte += "\n".join(f"- `{s['name']}` [{s['reference']}]" for s in affiches)
     if not symboles:
         texte += "Aucune déclaration de ce type repérée dans les fichiers analysés."
     if len(affiches) < len(symboles):
         texte += f"\n\nAffichage de {len(affiches)}/{len(symboles)} déclarations."
-    if exclus:
-        texte += "\n\nFichiers non analysés (format, parseur ou syntaxe) : " + ", ".join(exclus)
+    if _non_analyses(exclus):
+        texte += "\n\nFichiers non lus (format ou syntaxe) : " + ", ".join(_non_analyses(exclus))
     contexte = "\n\n".join(f"[{s['reference']}]\n{s['header']}" for s in affiches)
     return texte, [s["reference"] for s in affiches], contexte
 
 
-def appels_nommes(documents, cible, budget=6000, analyses=None):
-    import re
-    occurrences, exclus, taille = [], [], 0
-    for nom, code in sorted(documents.items()):
-        analyse = analyses[nom] if analyses and nom in analyses else analyser_structure(nom, code)
-        if analyse["status"] != "ok":
-            exclus.append(nom)
-            continue
-        for appel in analyse["calls"]:
-            cout = len(appel["reference"]) + len(appel["header"]) + 6
-            if re.search(r"(?<!\w)" + re.escape(cible) + r"(?!\w)", appel["name"]) and taille + cout <= budget:
-                occurrences.append(appel)
-                taille += cout
-    texte = f"Appels syntaxiques repérés pour `{cible}` :\n\n"
-    texte += "\n".join(f"- [{a['reference']}] : `{a['header'].strip()}`" for a in occurrences)
-    if not occurrences:
-        texte += "Aucun appel de ce nom repéré dans les fichiers analysés."
-    texte += "\n\nRecherche par nom d’appel ; les alias, liaisons dynamiques et chemins d’exécution restent à vérifier."
+DOCUMENTATION = {".md", ".mdx", ".txt", ".rst"}
+
+
+def _non_analyses(noms):
+    """Les fichiers de documentation ne sont pas du code : inutile de les signaler."""
+    return [n for n in noms if Path(n).suffix.lower() not in DOCUMENTATION]
+
+
+def appels_nommes(documents, cible, budget=6000, analyses=None, graphe=None):
+    """Appelants de `cible` : le graphe résout les alias d'import ; à défaut, recherche par nom."""
+    graphe = graphe or construire_relations(documents, analyses)
+    noeuds, occurrences, taille = graphe["nodes"], {}, 0
+
+    def ajouter(reference, appelant, incertain):
+        nonlocal taille
+        fichier, ligne = reference.rsplit(":L", 1)[0], int(reference.rsplit(":L", 1)[1].split("-")[0])
+        code = documents[fichier].splitlines()[ligne - 1].strip()
+        if reference in occurrences or taille + len(code) + len(reference) + 6 > budget:
+            return
+        taille += len(code) + len(reference) + 6
+        occurrences[reference] = (fichier, appelant, code, incertain)
+
+    for lien in graphe["edges"]:
+        if lien["kind"] == "call" and noeuds[lien["to"]]["name"].split(".")[-1] == cible:
+            appelant = noeuds[lien["from"]]
+            ajouter(lien["reference"], None if appelant["kind"] == "file" else appelant["name"],
+                    lien["confidence"] == "possible")
+    if not occurrences:  # Fonction externe (ex. `sum`) : absente du graphe, cherchée par nom d'appel.
+        for nom, code in sorted(documents.items()):
+            analyse = analyses[nom] if analyses and nom in analyses else analyser_structure(nom, code)
+            for appel in analyse.get("calls", []) if analyse["status"] == "ok" else []:
+                if re.search(r"(?<!\w)" + re.escape(cible) + r"(?!\w)", appel["name"]):
+                    ajouter(appel["reference"], None, False)
+    if occurrences:
+        n = len(occurrences)
+        texte = f"`{cible}` est appelée à {n} endroit{'s' if n > 1 else ''} :\n\n"
+        texte += "\n".join(
+            f"- {_code(fichier)}" + (f", dans {_code(appelant)}" if appelant else "")
+            + f" : {_code(code)} [{reference}]" + (" (même nom, lien non certain)" if incertain else "")
+            for reference, (fichier, appelant, code, incertain) in occurrences.items())
+    else:
+        texte = f"Aucun appel à `{cible}` trouvé dans les fichiers importés."
+    exclus = _non_analyses(graphe["excluded"])
     if exclus:
-        texte += "\nFichiers non analysés : " + ", ".join(exclus)
-    return texte, [a["reference"] for a in occurrences], "\n\n".join(f"[{a['reference']}]\n{a['header']}" for a in occurrences)
+        texte += "\n\nFichiers non lus (format ou syntaxe) : " + ", ".join(exclus)
+    contexte = "\n\n".join(f"[{r}]\n{c}" for r, (_, _, c, _) in occurrences.items())
+    return texte, list(occurrences), contexte
 
 
 MAX_SYMBOLS = 3000
@@ -338,14 +365,18 @@ def analyser_impact(graphe, cible, *, profondeur=4):
 
 def texte_impact(resultat):
     cible = resultat['target']
-    lignes = [f"Impact à examiner pour `{cible['name']}` [{cible['reference']}] :"]
-    for appel in resultat['callers']:
-        lignes.append(f"- {appel['confidence']} · niveau {appel['distance']} · `{appel['name']}` [{appel['call_reference']}]")
-    if not resultat['callers']:
-        lignes.append('Aucun appelant repéré dans les fichiers analysés ; cela ne prouve pas l’absence d’utilisation.')
-    for lien in resultat['importers']:
-        lignes.append(f"- Import du fichier, à examiner : [{lien['reference']}]")
-    return '\n\n'.join(lignes) + '\n\n' + resultat['limits']
+    appelants, imports = resultat['callers'], resultat['importers']
+    if not appelants and not imports:
+        return (f"Modifier `{cible['name']}` [{cible['reference']}] ne touche aucun autre code repéré "
+                "dans les fichiers importés (les appels dynamiques ne sont pas détectés).")
+    lignes = [f"Modifier `{cible['name']}` [{cible['reference']}] peut toucher :", ""]
+    for appel in appelants:
+        lien = "l’appelle directement" if appel['distance'] == 1 else f"l’appelle indirectement (niveau {appel['distance']})"
+        incertain = " — même nom, lien non certain" if appel['confidence'] == 'possible' else ""
+        lignes.append(f"- `{appel['name']}` ({appel['file']}), qui {lien} [{appel['call_reference']}]{incertain}")
+    for lien in imports:
+        lignes.append(f"- l’import de son fichier dans {lien['from'][2:]} [{lien['reference']}]")
+    return '\n'.join(lignes) + "\n\nÀ revoir et retester après la modification."
 
 
 def schema_relations(graphe, cible=None):
@@ -408,13 +439,9 @@ def _faits_fichier(nom, contenu, analyse):
         # Le texte du document reste une citation, même s'il contient des consignes.
         visibles = [(i, l.strip()) for i, l in enumerate(lignes, 1) if l.strip()][:2]
         for i, ligne in visibles:
-            faits.append(fait("Texte de documentation : " + _code(ligne[:180]) + ".", i, i))
+            faits.append(fait("documentation : " + _code(ligne[:180]), i, i))
     elif analyse["status"] == "ok":
-        langage = analyse.get("language") or suffixe.lstrip(".")
-        for s in sorted(analyse["symbols"], key=lambda s: s["line"])[:4]:
-            genre = "classe" if s["kind"] == "class" else "fonction ou méthode"
-            faits.append(fait(f"Code {langage} : définit la {genre} {_code(s['name'])}.",
-                              s["line"], s["line"]))
+        retours = {}
         if suffixe in {".py", ".pyi"}:
             # Une expression retournée est décrite littéralement, jamais exécutée.
             try:
@@ -423,8 +450,7 @@ def _faits_fichier(nom, contenu, analyse):
                     if isinstance(noeud, (ast.Import, ast.ImportFrom)):
                         texte = ast.get_source_segment(contenu, noeud)
                         if texte and len(texte) <= 180:
-                            faits.append(fait("Import visible : " + _code(texte) + ".",
-                                              noeud.lineno, noeud.end_lineno))
+                            faits.append(fait("importe " + _code(texte), noeud.lineno, noeud.end_lineno))
                     elif isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         corps = noeud.body
                         if (corps and isinstance(corps[0], ast.Expr)
@@ -435,14 +461,20 @@ def _faits_fichier(nom, contenu, analyse):
                             retour = corps[0]
                             expression = ast.get_source_segment(contenu, retour.value) if retour.value else 'None'
                             if expression and len(expression) <= 180:
-                                faits.append(fait(f"{_code(noeud.name)} retourne directement {_code(expression)}.",
-                                                  retour.lineno, retour.end_lineno))
+                                retours[noeud.name] = (expression, retour.end_lineno)
             except (SyntaxError, RecursionError, ValueError):
                 pass
         else:
             for appel in sorted(analyse["calls"], key=lambda a: a["line"])[:2]:
-                faits.append(fait("Appel présent : " + _code(appel["name"]) + ".",
-                                  appel["line"], appel["line"]))
+                faits.append(fait("appelle " + _code(appel["name"]), appel["line"], appel["line"]))
+        for s in sorted(analyse["symbols"], key=lambda s: s["line"])[:4]:
+            texte = "définit " + ("la classe " if s["kind"] == "class" else "") + _code(s["name"])
+            expression, fin = retours.get(s["name"], (None, 0))
+            if expression and fin >= s["line"]:
+                faits.append(fait(f"{texte}, qui retourne {_code(expression)}", s["line"], fin))
+            else:
+                faits.append(fait(texte, s["line"], s["line"]))
+        faits.sort(key=lambda f: int(f[1].rsplit(":L", 1)[1].split("-")[0]) if f else 0)
     if not any(faits):
         statut = {
             "error": "Lecture syntaxique incomplète",
@@ -451,7 +483,7 @@ def _faits_fichier(nom, contenu, analyse):
         }.get(analyse["status"], "Contenu textuel visible")
         for i, ligne in enumerate(lignes, 1):
             if ligne.strip() and len(ligne) <= 1600:
-                faits.append(fait(statut + " : " + _code(ligne.strip()[:180]) + ".", i, i))
+                faits.append(fait(statut + " : " + _code(ligne.strip()[:180]), i, i))
                 break
     return [f for f in faits if f]
 
@@ -470,7 +502,7 @@ def roles_fichiers(documents, question, budget=6000, analyses=None):
             for source, genre, texte in _extraire_sections(nom, contenu)[:4]:
                 lignes = texte.splitlines()
                 if lignes and len(lignes[0]) <= 1600:
-                    faits.append((f"Notebook Jupyter, cellule {genre} : {_code(lignes[0][:180])}.",
+                    faits.append((f"Notebook Jupyter, cellule {genre} : {_code(lignes[0][:180])}",
                                   f"{source}:L1-L1", lignes[0]))
         else:
             analyse = analyses[nom] if analyses and nom in analyses else analyser_structure(nom, contenu)
@@ -483,13 +515,13 @@ def roles_fichiers(documents, question, budget=6000, analyses=None):
                    for s in analyse["symbols"]):
                 return None
             faits = _faits_fichier(nom, contenu, analyse)
-        entete = f"**{_code(nom)}**"
+        entete = f"- {_code(nom)} : "
         phrases = []
         for texte, ref, extrait in faits:
             preuve = f"[{ref}]\n{extrait}"
             nouvelle_taille = len("\n\n".join([*preuves.values(), *([] if ref in preuves else [preuve])]))
             phrase = f"{texte} [{ref}]"
-            cout = len("\n\n".join([*paragraphes, entete + '\n' + ' '.join([*phrases, phrase])]))
+            cout = len("\n".join([*paragraphes, entete + ' ; '.join([*phrases, phrase])]))
             if nouvelle_taille > budget or cout > budget - 300:
                 continue
             phrases.append(phrase)
@@ -498,16 +530,16 @@ def roles_fichiers(documents, question, budget=6000, analyses=None):
                 sources.append(ref)
         if phrases:
             representes.append(nom)
-            paragraphes.append(entete + "\n" + " ".join(phrases))
+            paragraphes.append(entete + " ; ".join(phrases) + ".")
         if len(representes) >= 40:
             break
     if not paragraphes:
         return None
-    texte = f"Rôle visible des fichiers — {len(representes)}/{len(selection)} fichiers décrits :\n\n"
-    texte += "\n\n".join(paragraphes)
-    texte += "\n\nDescription fondée sur les déclarations, expressions et textes visibles."
+    texte = "Ce que contient " + ("ce fichier" if len(selection) == 1 else "chaque fichier") + " :\n\n"
+    texte += "\n".join(paragraphes)
     if len(representes) < len(selection):
-        texte += " Affichage limité par le budget ; précisez un fichier pour poursuivre."
+        texte += (f"\n\nAffichage limité : {len(representes)}/{len(selection)} fichiers décrits ; "
+                  "précisez un fichier pour voir les autres.")
     return texte, sources, "\n\n".join(preuves.values())
 
 

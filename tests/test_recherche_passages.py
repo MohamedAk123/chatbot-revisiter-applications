@@ -260,3 +260,15 @@ def test_vecteurs_en_cache_ne_sont_pas_redemandes(tmp_path):
     deuxiemes = EmbeddingsEnCache(embeddings, Stockage(tmp_path)).embed_documents(["menu", "paiement"])
     assert premiers == [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]] and deuxiemes == [[0.0, 1.0], [1.0, 0.0]]
     assert embeddings.documents == [["paiement", "menu"]]
+
+
+def test_appelants_resolus_malgre_un_alias_d_import():
+    from revisiter.import_fichiers import preparer_extraits
+    from revisiter.recherche_passages import IndexCode
+
+    docs = {"app/panier.py": "def total_panier(prix):\n    return sum(prix)\n",
+            "app/service.py": "from .panier import total_panier as total\n\ndef preparer_commande(prix):\n    return total(prix)\n"}
+    chunks = [c for n, t in docs.items() for c in preparer_extraits(n, t)]
+    resultat = IndexCode(chunks, docs).rechercher("Quels fichiers appellent total_panier ?", 4, 6000)
+    assert resultat["sources"] == ["app/service.py:L4-L4"]
+    assert "preparer_commande" in resultat["direct_answer"]

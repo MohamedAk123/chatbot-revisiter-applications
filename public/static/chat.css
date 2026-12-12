@@ -400,6 +400,12 @@ html.motion-paused .welcome *, html.motion-paused .welcome *::before, html.motio
   border: 1px solid #1a4be040; border-radius: var(--r-sm); padding: 3px 8px;
   background: var(--accent-soft); color: var(--accent); font: 12px/1.45 var(--mono);
 }
+.cite-chip {
+  display: inline; margin: 0 1px; padding: 0 5px; vertical-align: 1px;
+  border: 1px solid #1a4be030; border-radius: var(--r-sm);
+  background: var(--accent-soft); color: var(--accent); font: 11px/1.5 var(--mono); cursor: pointer;
+}
+.cite-chip:hover { background: var(--accent); color: var(--accent-ink); }
 .source-chip:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .message:not(.settled) .source-chip { animation: rise .45s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
 .response-actions .icon-button { width: 30px; height: 30px; }
