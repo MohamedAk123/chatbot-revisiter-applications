@@ -44,7 +44,7 @@ def create_chat_model(settings: Settings):
     if settings.groq_api_key:
         from langchain_groq import ChatGroq
 
-        modeles.append(ChatGroq(model=settings.groq_model, api_key=settings.groq_api_key, temperature=0.6,
+        modeles.append(ChatGroq(model=settings.groq_model, api_key=settings.groq_api_key, temperature=0.3,
                                 max_retries=1, timeout=DELAI_SECONDES))
     if settings.google_api_key:
         from langchain_google_genai import ChatGoogleGenerativeAI
